@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700;800&family=Major+Mono+Display&family=VT323&display=swap');
-
 @font-face {
     font-family: cascadia;
     src: url("fonts/cascadia.ttf");
@@ -68,11 +66,18 @@ body {
 a {
     color: var(--accent-focus);
     text-decoration: none;
-    transition: all 0.15s ease;
+    transition: color 0.15s ease;
 }
 
 a:hover {
     color: #ffffff;
+}
+
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
 }
 
 h1, h2, h3, h4 {
@@ -84,10 +89,6 @@ h1, h2, h3, h4 {
 p {
     margin-bottom: 0.85rem;
     color: var(--text-secondary);
-}
-
-.text-gradient {
-    color: #ffffff;
 }
 
 .container-custom {
@@ -152,7 +153,7 @@ p {
     color: var(--text-muted);
     padding: 5px 10px;
     border-radius: 4px;
-    transition: all 0.15s ease;
+    transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .nav-link:hover,
@@ -178,7 +179,7 @@ p {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    transition: all 0.18s ease;
+    transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
 }
 
 .nav-resume-btn:hover {
@@ -222,7 +223,7 @@ p {
 
 letter {
     display: inline-block;
-    transition: all 0.2s ease;
+    transition: opacity 0.2s ease, transform 0.2s ease;
     opacity: 1;
 }
 
@@ -301,7 +302,7 @@ word {
     align-items: center;
     gap: 8px;
     border: 1px solid #ffffff;
-    transition: all 0.18s ease;
+    transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
 }
 
 .btn-primary:hover {
@@ -322,7 +323,7 @@ word {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    transition: all 0.18s ease;
+    transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
 }
 
 .btn-outline:hover {
@@ -349,7 +350,7 @@ word {
     border: 1px solid var(--border-subtle);
     color: #ffffff;
     font-size: 16px;
-    transition: all 0.18s ease;
+    transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
 }
 
 .social-icon-btn:hover {
@@ -407,21 +408,11 @@ word {
     margin-bottom: 28px;
 }
 
-.section-eyebrow {
-    font-family: var(--font-mono);
-    font-size: 11.5px;
-    text-transform: uppercase;
-    letter-spacing: 2px;
-    color: var(--accent-focus);
-    margin-bottom: 4px;
-    display: block;
-}
-
 .section-title {
     font-family: var(--font-heading);
     font-size: 42px;
     letter-spacing: 1px;
-    margin-bottom: 4px;
+    margin-bottom: 6px;
 }
 
 .section-subtitle {
@@ -499,7 +490,7 @@ word {
 
 .studio-block {
     margin-bottom: 36px;
-    transition: all 0.25s ease;
+    transition: opacity 0.25s ease;
 }
 
 .studio-group-header {
@@ -586,7 +577,7 @@ word {
     border: 1px solid var(--border-subtle);
     border-radius: 6px;
     padding: 20px 22px;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 .timeline-card:hover .timeline-content {
@@ -706,7 +697,7 @@ word {
     padding: 6px 13px;
     border-radius: 4px;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .filter-btn:hover,
@@ -736,7 +727,7 @@ word {
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
 }
 
 .project-card:hover {
@@ -771,7 +762,7 @@ word {
     border: 1px solid var(--border-medium);
     background: #14161f;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-    transition: all 0.2s ease;
+    transition: border-color 0.2s ease, transform 0.2s ease;
 }
 
 .project-card:hover .project-thumb-img {
@@ -858,7 +849,7 @@ word {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    transition: all 0.15s ease;
+    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .project-link-btn:hover {
@@ -888,7 +879,7 @@ word {
     border: 1px solid var(--border-subtle);
     border-radius: 6px;
     overflow: hidden;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 .shader-card:hover {
@@ -1009,7 +1000,7 @@ word {
     color: var(--text-secondary);
     padding: 3px 8px;
     border-radius: 3px;
-    transition: all 0.15s ease;
+    transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .skill-chip:hover {
@@ -1150,7 +1141,10 @@ word {
     padding: 7px 12px;
     border-radius: 4px;
     cursor: pointer;
-    transition: all 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .copy-btn:hover, .copy-btn.copied {
@@ -1158,6 +1152,12 @@ word {
     color: #0a0b0e;
     border-color: var(--accent-focus);
     font-weight: 600;
+}
+
+.copy-btn.copy-failed {
+    border-color: #f87171;
+    color: #f87171;
+    background: rgba(248, 113, 113, 0.08);
 }
 
 .site-footer {
@@ -1195,14 +1195,36 @@ word {
 }
 
 @media (max-width: 680px) {
+    .nav-wrapper {
+        flex-wrap: wrap;
+        height: auto;
+        padding: 10px 16px;
+        gap: 8px;
+    }
+    .nav-links {
+        order: 3;
+        width: 100%;
+        overflow-x: auto;
+        scrollbar-width: none;
+        gap: 6px;
+        padding-top: 4px;
+        border-top: 1px solid var(--border-subtle);
+    }
+    .nav-links::-webkit-scrollbar {
+        display: none;
+    }
+    .nav-link {
+        white-space: nowrap;
+        flex-shrink: 0;
+        min-height: 36px;
+        display: inline-flex;
+        align-items: center;
+    }
     .hero-title {
         font-size: 46px;
     }
     .hero-subtitle {
         font-size: 16px;
-    }
-    .nav-links {
-        display: none;
     }
     .metrics-row {
         grid-template-columns: 1fr;
@@ -1219,5 +1241,21 @@ word {
     .timeline-header {
         flex-direction: column;
         align-items: flex-start;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+    }
+    letter.initial {
+        opacity: 1;
+        transform: none;
     }
 }
