@@ -1501,7 +1501,14 @@ html.js [data-reveal].is-visible {
 .contact-section {
     position: relative;
     z-index: 2;
-    padding: 56px 16px 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    /* Full-viewport closing screen so the depth dive bottoms out on Contact
+       and the scroll-spy can reach the last section on tall viewports. */
+    min-height: 100vh;
+    padding: 56px 16px 24px;
     text-align: center;
     overflow: hidden;
 }
