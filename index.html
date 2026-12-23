@@ -11,7 +11,7 @@
     <meta name="description" content="Unity Developer & Game Engineer specializing in Console (PS5 60 FPS Low Energy Mode), Mobile (iOS/Android), and WebGL. Expertise in gameplay systems, enemy AI, custom URP/HDRP shaders, and real-time multiplayer.">
     <meta name="keywords" content="Unity Developer, Game Engineer, PS5 Optimization, C#, C++, Shader Graph, HLSL, Game Programming, WebGL, Real-time Multiplayer">
     <meta name="author" content="Set Thu Han">
-    <meta name="portfolio-version" content="20261201-1" />
+    <meta name="portfolio-version" content="20261223-1" />
 
     <!-- Open Graph / SEO -->
     <meta property="og:type" content="website">
@@ -48,20 +48,31 @@
 
     <!-- Version Script -->
     <script>
-        window.PORTFOLIO_VERSION = "20261201-1";
+        window.PORTFOLIO_VERSION = "20261223-1";
     </script>
 
     <!-- Fonts & Stylesheets -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700;800&family=VT323&display=swap">
-    <link rel="stylesheet" type="text/css" href="styles/landing.css?v=20261201-1">
+    <link rel="stylesheet" type="text/css" href="styles/landing.css?v=20261223-1">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
     <!-- Favicon -->
     <link rel="icon" type="image/png" href="./Data/images/icon_trans.png">
+
+    <!-- Progressive enhancement flag -->
+    <script>document.documentElement.classList.add('js');</script>
 </head>
 <body id="top">
+
+    <canvas id="matrix-canvas" aria-hidden="true"></canvas>
+    <div class="crt-overlay" aria-hidden="true"></div>
+    <div class="depth-hud" aria-hidden="true">
+        <span class="depth-hud-label">Depth</span>
+        <span class="depth-hud-value" id="depth-hud-value">000</span>
+        <span class="depth-hud-track"><span class="depth-hud-fill" id="depth-hud-fill"></span></span>
+    </div>
 
     <!-- Sticky Navigation Bar -->
     <nav class="site-nav">
@@ -71,9 +82,9 @@
                 <span>Set Thu Han</span>
             </a>
             <ul class="nav-links">
-                <li><a href="#experience" class="nav-link">Experience</a></li>
                 <li><a href="#projects" class="nav-link">Projects</a></li>
                 <li><a href="#shaders" class="nav-link">Tech Art &amp; R&amp;D</a></li>
+                <li><a href="#experience" class="nav-link">Experience</a></li>
                 <li><a href="#skills" class="nav-link">Skills</a></li>
                 <li><a href="#education" class="nav-link">Education</a></li>
                 <li><a href="#contact" class="nav-link">Contact</a></li>
@@ -97,14 +108,6 @@
             <p class="hero-bio">
                 Unity Developer &amp; Game Engineer developing in Unity <b>since 2018</b> with nearly 5 years of commercial studio experience (<b>since 2020</b>) across <b>PlayStation 5</b>, <b>Mobile</b>, and <b>WebGL</b>. Specialized in 60 FPS console optimization, enemy AI behaviors, custom URP/HDRP shaders, and real-time multiplayer systems.
             </p>
-
-            <div class="hero-badges">
-                <span class="badge-tag highlight-ps5"><i class="fa-brands fa-playstation"></i> PS5 60 FPS Optimization</span>
-                <span class="badge-tag"><i class="fa-brands fa-unity"></i> Unity URP / HDRP</span>
-                <span class="badge-tag"><i class="fa-solid fa-code"></i> C# / C++</span>
-                <span class="badge-tag"><i class="fa-solid fa-wand-magic-sparkles"></i> Custom Shaders</span>
-                <span class="badge-tag"><i class="fa-solid fa-network-wired"></i> Socket.IO Multiplayer</span>
-            </div>
 
             <div class="hero-actions">
                 <a href="./Data/resume/Set_Thu_Han_Resume.pdf?v=20261129-1" class="btn-primary" download>
@@ -133,141 +136,19 @@
                 </a>
             </div>
 
-            <!-- Key Performance Metrics Row -->
-            <div class="metrics-row">
-                <div class="metric-box">
-                    <!-- unslop-anything-ignore invented-stat -->
-                    <div class="metric-number highlight-blue">4.5+</div>
-                    <div class="metric-label">Yrs Studio Exp.</div>
-                </div>
-                <div class="metric-box">
-                    <div class="metric-number highlight-blue">Since 2018</div>
-                    <div class="metric-label">Self-Taught Unity</div>
-                </div>
-                <div class="metric-box">
-                    <div class="metric-number">60 FPS</div>
-                    <div class="metric-label">PS5 Low Energy Mode</div>
-                </div>
-                <div class="metric-box">
-                    <!-- unslop-anything-ignore invented-stat -->
-                    <div class="metric-number highlight-blue">15+</div>
-                    <div class="metric-label">Shipped &amp; Prototypes</div>
-                </div>
-                <div class="metric-box">
-                    <div class="metric-number">B.Eng</div>
-                    <div class="metric-label">Mechatronics Engineering</div>
-                </div>
+            <div class="hero-scroll-cue" aria-hidden="true">
+                <span class="bracket">[</span> Scroll to Dive <span class="bracket">]</span>
+                <span class="scroll-cue-chevron">&#9660;</span>
             </div>
+
         </div>
     </header>
 
-    <!-- Work Experience Section -->
-    <section id="experience" class="section-container">
-        <div class="container-custom">
-            <div class="section-header">
-                <h2 class="section-title">Work Experience</h2>
-                <p class="section-subtitle">Commercial engineering roles on console titles, mobile releases, and multiplayer WebGL.</p>
-            </div>
-
-            <div class="timeline-list">
-                
-                <!-- Mega Cat Studios -->
-                <div class="timeline-card featured-card">
-                    <div class="timeline-dot"></div>
-                    <div class="timeline-content">
-                        <div class="timeline-header">
-                            <div>
-                                <div class="company-name megacat">
-                                    <i class="fa-brands fa-playstation"></i> Mega Cat Studios
-                                </div>
-                                <div class="job-role">Junior Engineer – Game Developer (Contractor - PS5) • Remote</div>
-                            </div>
-                            <span class="job-period">July 2024 – April 2026</span>
-                        </div>
-                        <ul class="timeline-bullet-list">
-                            <li><b>Gameplay &amp; AI Engineering:</b> Engineered assigned enemy AI behaviors and combat gameplay systems utilizing Finite State Machines (FSM) on <a href="https://www.playstation.com/en-us/games/god-of-war-sons-of-sparta/" target="_blank" rel="noopener noreferrer" style="color: var(--accent-focus); font-weight: 600; text-decoration: underline;">God of War: Sons of Sparta (PS5)</a>.</li>
-                            <li><b>Co-op Features &amp; PS5 LEM Optimization:</b> Implemented new gameplay features, bug fixes, and stabilized locked 60 FPS on PS5 Low Energy Mode (LEM) for the <i>Pit of Agonies</i> local co-op mode via codebase refactoring, Scene Hierarchy audits, Playable Timeline inspections, Addressables pooling, and PSO VFX pre-warming.</li>
-                            <li><b>Rendering &amp; Profiling:</b> Partnered with VFX artists to optimize overdraw hotspots, analyzing profiling telemetry and draw calls to enforce strict console GPU budgets.</li>
-                            <li><b>Crash Profiling &amp; Telemetry:</b> Diagnosed root-cause memory leaks, reduced scene load times, and resolved critical crashes via deep Unity Profiler audits in collaboration with the internal console team.</li>
-                        </ul>
-                        <div class="tag-list">
-                            <span class="tech-chip">PlayStation 5</span>
-                            <span class="tech-chip">Addressables &amp; Pooling</span>
-                            <span class="tech-chip">PSO Pre-warming</span>
-                            <span class="tech-chip">Enemy AI</span>
-                            <span class="tech-chip">Unity Profiler</span>
-                            <span class="tech-chip">C#</span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- DKMads Co., Ltd -->
-                <div class="timeline-card">
-                    <div class="timeline-dot"></div>
-                    <div class="timeline-content">
-                        <div class="timeline-header">
-                            <div>
-                                <div class="company-name dkmads">
-                                    <i class="fa-solid fa-code"></i> DKMads Co., Ltd
-                                </div>
-                                <div class="job-role">Senior Game Developer • On-site</div>
-                            </div>
-                            <span class="job-period">Feb 2023 – April 2024</span>
-                        </div>
-                        <ul class="timeline-bullet-list">
-                            <li><b>WebGL &amp; Flutter Integration:</b> Architected and deployed optimized Unity WebGL games embedded inside Flutter mobile applications via <code>InAppWebView</code> and bidirectional WebAPI bridges.</li>
-                            <li><b>Real-Time Multiplayer:</b> Engineered full-stack turn-based multiplayer WebGL gameplay using Socket.IO in Node.js (backend) and Unity WebGL (client).</li>
-                            <li><b>Low-End Optimization:</b> Handled single-threaded WebGL constraints and browser memory limits on entry-level mobile devices via zero-allocation data structures.</li>
-                        </ul>
-                        <div class="tag-list">
-                            <span class="tech-chip">Unity WebGL</span>
-                            <span class="tech-chip">Socket.IO / Node.js</span>
-                            <span class="tech-chip">Flutter InAppWebView</span>
-                            <span class="tech-chip">WebAPI</span>
-                            <span class="tech-chip">C#</span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Myanmar51 Studio -->
-                <div class="timeline-card">
-                    <div class="timeline-dot"></div>
-                    <div class="timeline-content">
-                        <div class="timeline-header">
-                            <div>
-                                <div class="company-name myanmar51">
-                                    <i class="fa-solid fa-cube"></i> Myanmar51 Studio Co., Ltd
-                                </div>
-                                <div class="job-role">Unity Game Developer • On-site</div>
-                            </div>
-                            <span class="job-period">Nov 2020 – July 2022</span>
-                        </div>
-                        <ul class="timeline-bullet-list">
-                            <li><b>Sanrio Commercial Title:</b> Developed modular Bingo quest systems, multi-language localization (EN/JP), and reward logic for Sanrio's commercial mobile title <i>Tiny Park</i> (10 mini-games).</li>
-                            <li><b>Monetization SDKs:</b> Re-engineered ad infrastructure by integrating AppLovin LionSDK across live titles, resolving complex Xcode App Store build issues.</li>
-                            <li><b>End-to-End HDRP Cinematics &amp; Scene Art:</b> Directed and built full promotional sequences from split multi-source assets on 10-day turnarounds—handling terrain/foliage painting, creative scene layout, HDRP lighting, custom Shader/VFX Graphs, C#/Timeline scripting, animation retargeting, and Unity Recorder renders.</li>
-                            <li><b>Technical Mentorship &amp; Quality Control:</b> Led Quality Control reviews and mentored junior developers on shader creation and post-processing workflows.</li>
-                        </ul>
-                        <div class="tag-list">
-                            <span class="tech-chip">Unity HDRP / URP</span>
-                            <span class="tech-chip">AppLovin LionSDK</span>
-                            <span class="tech-chip">Sanrio IP</span>
-                            <span class="tech-chip">VFX &amp; Shader Graph</span>
-                            <span class="tech-chip">iOS / Android</span>
-                        </div>
-                    </div>
-                </div>
-
-
-            </div>
-        </div>
-    </section>
-
     <!-- Featured Projects Section (Organized by Studio & Company) -->
     <section id="projects" class="section-container">
-        <div class="container-custom">
+        <div class="container-custom hud-panel" data-reveal>
             <div class="section-header">
-                <h2 class="section-title">Projects &amp; Prototypes</h2>
+                <h2 class="section-title" data-decode>Projects &amp; Prototypes</h2>
                 <p class="section-subtitle">Commercial titles categorized under each studio alongside independent gameplay prototypes.</p>
             </div>
 
@@ -408,7 +289,7 @@
                     <!-- Tiny Park (Sanrio 10 Mini-Games) -->
                     <article class="project-card" data-category="myanmar51 commercial">
                         <div class="project-thumb-wrapper">
-                            <img class="project-thumb-img" src="https://play-lh.googleusercontent.com/3x1XFpbHEKLCfhBMV2nCBw9AgicWo8VaUWrTv-R1MghqfMPHKrdep0L_Iv9iz4o8Ig=w240-h480-rw" alt="Tiny Park" width="95" height="95" loading="lazy" decoding="async">
+                            <img class="project-thumb-img" src="./Data/images/tinyPark_daily.png" alt="Tiny Park" width="95" height="95" loading="lazy" decoding="async">
                             <span class="project-category-badge commercial">Sanrio Commercial IP</span>
                         </div>
                         <div class="project-content">
@@ -700,9 +581,9 @@
 
     <!-- Technical Art, Shaders & Architecture R&D Showcase -->
     <section id="shaders" class="section-container">
-        <div class="container-custom">
+        <div class="container-custom hud-panel" data-reveal>
             <div class="section-header">
-                <h2 class="section-title">Technical Art, Shaders &amp; Architecture R&amp;D</h2>
+                <h2 class="section-title" data-decode>Technical Art, Shaders &amp; Architecture R&amp;D</h2>
                 <p class="section-subtitle">Custom URP/HDRP shaders, scriptable render features, polymorphic modular systems, and architectural deep-dives.</p>
             </div>
 
@@ -710,14 +591,14 @@
 
                 <!-- Unity Data-Driven Architecture: From Basic Scripts to Modular Systems -->
                 <div class="shader-card">
+                    <div class="shader-header-row">
+                        <h3 class="shader-title"><i class="fa-solid fa-cubes-stacked" style="color: var(--accent-focus);"></i> Unity Data-Driven Architecture</h3>
+                        <span class="shader-type-badge">System Design &amp; Architecture</span>
+                    </div>
                     <div class="video-responsive-wrapper">
                         <iframe src="https://www.youtube.com/embed/1bi46nox6nY" title="Unity Data-Driven Architecture: From Basic Scripts to Modular Systems" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
                     </div>
                     <div class="shader-details">
-                        <div class="shader-header-row">
-                            <h3 class="shader-title"><i class="fa-solid fa-cubes-stacked" style="color: var(--accent-focus);"></i> Unity Data-Driven Architecture</h3>
-                            <span class="shader-type-badge">System Design &amp; Architecture</span>
-                        </div>
                         <p class="shader-desc">
                             Deep-dive architectural walkthrough: <b>From Basic Scripts to Modular Systems</b>. Demonstrates refactoring monolithic scripts into decoupled, data-driven pipelines using polymorphic <code>[SerializeReference]</code> modules, <code>ModuleContext</code> dependency injection, and composite execution nodes.
                         </p>
@@ -741,14 +622,14 @@
 
                 <!-- Screen-Space Silhouette Fusion Aura Effect (Unity 6.3 Production Ready) -->
                 <div class="shader-card">
+                    <div class="shader-header-row">
+                        <h3 class="shader-title"><i class="fa-solid fa-bolt-lightning" style="color: var(--accent-focus);"></i> Silhouette Fusion Aura Effect</h3>
+                        <span class="shader-type-badge">Unity 6.3 URP &amp; Compute</span>
+                    </div>
                     <div class="video-responsive-wrapper">
                         <iframe src="https://www.youtube.com/embed/HzleoM3ezrY" title="Screen-Space Silhouette Fusion Aura Effect (Unity 6.3)" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
                     </div>
                     <div class="shader-details">
-                        <div class="shader-header-row">
-                            <h3 class="shader-title"><i class="fa-solid fa-bolt-lightning" style="color: var(--accent-focus);"></i> Silhouette Fusion Aura Effect</h3>
-                            <span class="shader-type-badge">Unity 6.3 URP &amp; Compute</span>
-                        </div>
                         <p class="shader-desc">
                             Production-ready, highly-optimized screen-space aura system developed in <b>Unity 6.3</b> using the <b>Jump Flooding Algorithm (JFA)</b>. Engineered with custom Scriptable Render Features &amp; Compute Shaders, stencil buffer rejection for zero interior fill-rate overhead, and ray-plane pivot projection to lock 3D noise without texture swimming.
                         </p>
@@ -772,14 +653,14 @@
 
                 <!-- JoJo Aura Effect -->
                 <div class="shader-card">
+                    <div class="shader-header-row">
+                        <h3 class="shader-title"><i class="fa-solid fa-wand-magic-sparkles" style="color: var(--accent-focus);"></i> JoJo-Style Aura Effect</h3>
+                        <span class="shader-type-badge">URP Render Feature</span>
+                    </div>
                     <div class="video-responsive-wrapper">
                         <iframe src="https://www.youtube.com/embed/ob_G0vZfA9s" title="JoJo Aura Effect" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
                     </div>
                     <div class="shader-details">
-                        <div class="shader-header-row">
-                            <h3 class="shader-title"><i class="fa-solid fa-wand-magic-sparkles" style="color: var(--accent-focus);"></i> JoJo-Style Aura Effect</h3>
-                            <span class="shader-type-badge">URP Render Feature</span>
-                        </div>
                         <p class="shader-desc">
                             Stylized anime aura built with a <b>Custom Scriptable Render Feature</b>, screen-space distortion passes, normal/depth outline detection, and dynamic Render Textures.
                         </p>
@@ -801,14 +682,14 @@
 
                 <!-- Dynamic Volumetric Fog -->
                 <div class="shader-card">
+                    <div class="shader-header-row">
+                        <h3 class="shader-title"><i class="fa-solid fa-smog" style="color: var(--accent-focus);"></i> Dynamic Volumetric Fog</h3>
+                        <span class="shader-type-badge">Raymarched Lighting</span>
+                    </div>
                     <div class="video-responsive-wrapper">
                         <iframe src="https://www.youtube.com/embed/xSLX8KPr1Mg" title="Dynamic Volumetric Fog" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
                     </div>
                     <div class="shader-details">
-                        <div class="shader-header-row">
-                            <h3 class="shader-title"><i class="fa-solid fa-smog" style="color: var(--accent-focus);"></i> Dynamic Volumetric Fog</h3>
-                            <span class="shader-type-badge">Raymarched Lighting</span>
-                        </div>
                         <p class="shader-desc">
                             Real-time raymarched volumetric density fog calculating depth-buffer penetration and light scattering for atmospheric scene depth.
                         </p>
@@ -830,14 +711,14 @@
 
                 <!-- Stylized Anime Water -->
                 <div class="shader-card">
+                    <div class="shader-header-row">
+                        <h3 class="shader-title"><i class="fa-solid fa-water" style="color: var(--accent-focus);"></i> Stylized Anime Water</h3>
+                        <span class="shader-type-badge">HLSL / Shader Graph</span>
+                    </div>
                     <div class="video-responsive-wrapper">
                         <iframe src="https://www.youtube.com/embed/rxcJg1J25NY" title="Stylized Anime Water" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
                     </div>
                     <div class="shader-details">
-                        <div class="shader-header-row">
-                            <h3 class="shader-title"><i class="fa-solid fa-water" style="color: var(--accent-focus);"></i> Stylized Anime Water</h3>
-                            <span class="shader-type-badge">HLSL / Shader Graph</span>
-                        </div>
                         <p class="shader-desc">
                             Stylized water surface with depth-based shoreline foam detection, refractive optical distortions, vertex wave displacement, and caustics.
                         </p>
@@ -859,14 +740,14 @@
 
                 <!-- Ripple-Color-Dissolve -->
                 <div class="shader-card">
+                    <div class="shader-header-row">
+                        <h3 class="shader-title"><i class="fa-solid fa-fire-flame-curved" style="color: var(--accent-focus);"></i> Ripple Color Dissolve</h3>
+                        <span class="shader-type-badge">Procedural Dissolve</span>
+                    </div>
                     <div class="video-responsive-wrapper">
                         <iframe src="https://www.youtube.com/embed/N8NcfV7iuV0" title="Ripple Color Dissolve" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
                     </div>
                     <div class="shader-details">
-                        <div class="shader-header-row">
-                            <h3 class="shader-title"><i class="fa-solid fa-fire-flame-curved" style="color: var(--accent-focus);"></i> Ripple Color Dissolve</h3>
-                            <span class="shader-type-badge">Procedural Dissolve</span>
-                        </div>
                         <p class="shader-desc">
                             Dynamic procedural mesh dissolve with glowing ripple edges, customizable noise alpha-clipping, and emission gradient ramps.
                         </p>
@@ -890,11 +771,113 @@
         </div>
     </section>
 
+    <!-- Work Experience Section -->
+    <section id="experience" class="section-container">
+        <div class="container-custom hud-panel" data-reveal>
+            <div class="section-header">
+                <h2 class="section-title" data-decode>Work Experience</h2>
+                <p class="section-subtitle">Commercial engineering roles on console titles, mobile releases, and multiplayer WebGL.</p>
+            </div>
+
+            <div class="timeline-list">
+                
+                <!-- Mega Cat Studios -->
+                <div class="timeline-card featured-card">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-content">
+                        <div class="timeline-header">
+                            <div>
+                                <div class="company-name megacat">
+                                    <i class="fa-brands fa-playstation"></i> Mega Cat Studios
+                                </div>
+                                <div class="job-role">Junior Engineer – Game Developer (Contractor - PS5) • Remote</div>
+                            </div>
+                            <span class="job-period">July 2024 – April 2026</span>
+                        </div>
+                        <ul class="timeline-bullet-list">
+                            <li><b>Gameplay &amp; AI Engineering:</b> Engineered assigned enemy AI behaviors and combat gameplay systems utilizing Finite State Machines (FSM) on <a href="https://www.playstation.com/en-us/games/god-of-war-sons-of-sparta/" target="_blank" rel="noopener noreferrer">God of War: Sons of Sparta (PS5)</a>.</li>
+                            <li><b>Co-op Features &amp; PS5 LEM Optimization:</b> Implemented new gameplay features, bug fixes, and stabilized locked 60 FPS on PS5 Low Energy Mode (LEM) for the <i>Pit of Agonies</i> local co-op mode via codebase refactoring, Scene Hierarchy audits, Playable Timeline inspections, Addressables pooling, and PSO VFX pre-warming.</li>
+                            <li><b>Rendering &amp; Profiling:</b> Partnered with VFX artists to optimize overdraw hotspots, analyzing profiling telemetry and draw calls to enforce strict console GPU budgets.</li>
+                            <li><b>Crash Profiling &amp; Telemetry:</b> Diagnosed root-cause memory leaks, reduced scene load times, and resolved critical crashes via deep Unity Profiler audits in collaboration with the internal console team.</li>
+                        </ul>
+                        <div class="tag-list">
+                            <span class="tech-chip">PlayStation 5</span>
+                            <span class="tech-chip">Addressables &amp; Pooling</span>
+                            <span class="tech-chip">PSO Pre-warming</span>
+                            <span class="tech-chip">Enemy AI</span>
+                            <span class="tech-chip">Unity Profiler</span>
+                            <span class="tech-chip">C#</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- DKMads Co., Ltd -->
+                <div class="timeline-card">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-content">
+                        <div class="timeline-header">
+                            <div>
+                                <div class="company-name dkmads">
+                                    <i class="fa-solid fa-code"></i> DKMads Co., Ltd
+                                </div>
+                                <div class="job-role">Senior Game Developer • On-site</div>
+                            </div>
+                            <span class="job-period">Feb 2023 – April 2024</span>
+                        </div>
+                        <ul class="timeline-bullet-list">
+                            <li><b>WebGL &amp; Flutter Integration:</b> Architected and deployed optimized Unity WebGL games embedded inside Flutter mobile applications via <code>InAppWebView</code> and bidirectional WebAPI bridges.</li>
+                            <li><b>Real-Time Multiplayer:</b> Engineered full-stack turn-based multiplayer WebGL gameplay using Socket.IO in Node.js (backend) and Unity WebGL (client).</li>
+                            <li><b>Low-End Optimization:</b> Handled single-threaded WebGL constraints and browser memory limits on entry-level mobile devices via zero-allocation data structures.</li>
+                        </ul>
+                        <div class="tag-list">
+                            <span class="tech-chip">Unity WebGL</span>
+                            <span class="tech-chip">Socket.IO / Node.js</span>
+                            <span class="tech-chip">Flutter InAppWebView</span>
+                            <span class="tech-chip">WebAPI</span>
+                            <span class="tech-chip">C#</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Myanmar51 Studio -->
+                <div class="timeline-card">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-content">
+                        <div class="timeline-header">
+                            <div>
+                                <div class="company-name myanmar51">
+                                    <i class="fa-solid fa-cube"></i> Myanmar51 Studio Co., Ltd
+                                </div>
+                                <div class="job-role">Unity Game Developer • On-site</div>
+                            </div>
+                            <span class="job-period">Nov 2020 – July 2022</span>
+                        </div>
+                        <ul class="timeline-bullet-list">
+                            <li><b>Sanrio Commercial Title:</b> Developed modular Bingo quest systems, multi-language localization (EN/JP), and reward logic for Sanrio's commercial mobile title <i>Tiny Park</i> (10 mini-games).</li>
+                            <li><b>Monetization SDKs:</b> Re-engineered ad infrastructure by integrating AppLovin LionSDK across live titles, resolving complex Xcode App Store build issues.</li>
+                            <li><b>End-to-End HDRP Cinematics &amp; Scene Art:</b> Directed and built full promotional sequences from split multi-source assets on 10-day turnarounds—handling terrain/foliage painting, creative scene layout, HDRP lighting, custom Shader/VFX Graphs, C#/Timeline scripting, animation retargeting, and Unity Recorder renders.</li>
+                            <li><b>Technical Mentorship &amp; Quality Control:</b> Led Quality Control reviews and mentored junior developers on shader creation and post-processing workflows.</li>
+                        </ul>
+                        <div class="tag-list">
+                            <span class="tech-chip">Unity HDRP / URP</span>
+                            <span class="tech-chip">AppLovin LionSDK</span>
+                            <span class="tech-chip">Sanrio IP</span>
+                            <span class="tech-chip">VFX &amp; Shader Graph</span>
+                            <span class="tech-chip">iOS / Android</span>
+                        </div>
+                    </div>
+                </div>
+
+
+            </div>
+        </div>
+    </section>
+
     <!-- Technical Skills Matrix -->
     <section id="skills" class="section-container">
-        <div class="container-custom">
+        <div class="container-custom hud-panel" data-reveal>
             <div class="section-header">
-                <h2 class="section-title">Technical Skills Matrix</h2>
+                <h2 class="section-title" data-decode>Technical Skills Matrix</h2>
                 <p class="section-subtitle">Core proficiencies across programming, graphics, optimization, and platform toolchains.</p>
             </div>
 
@@ -996,9 +979,9 @@
 
     <!-- Education & Certifications -->
     <section id="education" class="section-container">
-        <div class="container-custom">
+        <div class="container-custom hud-panel" data-reveal>
             <div class="section-header">
-                <h2 class="section-title">Education &amp; Certifications</h2>
+                <h2 class="section-title" data-decode>Education &amp; Certifications</h2>
                 <p class="section-subtitle">Academic degree in engineering and specialized certifications.</p>
             </div>
 
@@ -1055,8 +1038,8 @@
     <!-- Contact & Footer Section -->
     <section id="contact" class="contact-section">
         <div class="container-custom">
-            <div class="contact-card">
-                <h2 class="contact-title">Let's Build Great Games</h2>
+            <div class="contact-card hud-panel" data-reveal>
+                <h2 class="contact-title" data-decode>Let's Build Great Games</h2>
                 <p>
                     Available for game engineering, console optimization, and technical art roles.
                 </p>
@@ -1098,7 +1081,8 @@
     </section>
 
     <!-- Interactive Scripts -->
-    <script src="scripts/portfolio_interactive.js?v=20261201-1"></script>
-    <script src="scripts/text_animation.js?v=20261201-1"></script>
+    <script src="scripts/portfolio_interactive.js?v=20261223-1"></script>
+    <script src="scripts/text_animation.js?v=20261223-1"></script>
+    <script type="module" src="scripts/matrix-dive.js?v=20261223-1"></script>
 </body>
 </html>
