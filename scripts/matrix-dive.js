@@ -1,5 +1,5 @@
-/* Matrix Dive — UI layer (scroll reveal, decode-in headings, depth HUD)
-   and the Three.js glyph-rain field driven by native scroll. */
+/* Matrix Dive — UI layer (fade reveal, decode-in headings, depth HUD), stepped
+   section deck, and the Three.js glyph-rain field driven by section depth. */
 
 const docEl = document.documentElement;
 const prefersReducedMotion = !!(
@@ -19,8 +19,23 @@ function updateDive(dive) {
         lastPct = pct;
         docEl.dataset.dive = String(pct);
         if (hudValue) hudValue.textContent = String(pct).padStart(3, '0');
+        if (hudFill) hudFill.style.height = pct + '%';
     }
-    if (hudFill) hudFill.style.height = pct + '%';
+}
+
+const diveState = {
+    target: 0,
+    onTarget: null,
+};
+
+function setDiveTarget(index, total, direction) {
+    const value = total > 1 ? clamp(index / (total - 1), 0, 1) : 0;
+    diveState.target = value;
+    if (typeof diveState.onTarget === 'function') {
+        diveState.onTarget(value, direction || 0);
+    } else {
+        updateDive(value);
+    }
 }
 
 function initReveals() {
@@ -108,6 +123,472 @@ function initDecode() {
         el.textContent = '';
         el.appendChild(span);
         observer.observe(el);
+    });
+}
+
+/* --------------------------------------------------------------------------
+   Scroll deck: one section per wheel / swipe gesture, fade out/in, reversible
+   matrix layers. Tall sections scroll naturally inside their own viewport.
+   -------------------------------------------------------------------------- */
+
+function initDeck() {
+    const hero = document.querySelector('header.hero-section');
+    const sectionNodes = Array.from(document.querySelectorAll('section[id]'));
+    const sections = hero ? [hero, ...sectionNodes] : sectionNodes;
+    if (!hero || !sections.length) return;
+
+    const total = sections.length;
+    const nav = document.querySelector('.site-nav');
+    const navHeight = () => (nav ? nav.offsetHeight : 64);
+    try {
+        if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+    } catch (err) {
+        /* history may be unavailable in sandboxed contexts */
+    }
+
+    sections.forEach((sec) => sec.classList.add('deck-section'));
+    docEl.classList.add('deck-ready');
+    docEl.style.setProperty('--nav-h', navHeight() + 'px');
+
+    let activeIndex = 0;
+    let locked = false;
+    let resizeRaf = 0;
+    let ignoreScrollY = -1;
+    let ignoreScrollUntil = 0;
+    let externalScrollTimer = 0;
+
+    function sectionId(index) {
+        return sections[index].id || 'hero';
+    }
+
+    function hashFor(index) {
+        return index === 0 ? '#top' : '#' + sections[index].id;
+    }
+
+    function indexForHash(hash) {
+        if (!hash || hash === '#') return -1;
+        if (hash === '#top') return 0;
+        const id = hash.replace(/^#/, '');
+        return sections.findIndex((sec) => sec.id === id);
+    }
+
+    function targetY(index) {
+        const max = Math.max(0, docEl.scrollHeight - window.innerHeight);
+        return clamp(sections[index].offsetTop, 0, max);
+    }
+
+    function instantScrollTo(y, keepIgnore) {
+        const prev = docEl.style.scrollBehavior;
+        docEl.style.scrollBehavior = 'auto';
+        window.scrollTo(0, y);
+        docEl.style.scrollBehavior = prev;
+        ignoreScrollY = Math.round(window.scrollY);
+        if (!keepIgnore) ignoreScrollUntil = performance.now() + 180;
+    }
+
+    function canScroll(sec, direction) {
+        if (!sec) return false;
+        if (direction > 0) return sec.scrollTop + sec.clientHeight < sec.scrollHeight - 1;
+        if (direction < 0) return sec.scrollTop > 1;
+        return false;
+    }
+
+    function updateHash(index, replace) {
+        const hash = hashFor(index);
+        if (window.location.hash === hash) return;
+        try {
+            if (replace) {
+                window.history.replaceState(window.history.state, '', hash);
+            } else {
+                window.history.pushState(window.history.state, '', hash);
+            }
+        } catch (err) {
+            /* history may be unavailable in sandboxed contexts */
+        }
+    }
+
+    function detectInitialIndex() {
+        const fromHash = indexForHash(window.location.hash);
+        if (fromHash >= 0) return fromHash;
+        let best = 0;
+        let bestDistance = Infinity;
+        sections.forEach((sec, i) => {
+            const distance = Math.abs(window.scrollY - sec.offsetTop);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = i;
+            }
+        });
+        return best;
+    }
+
+    function settleAt(index, direction) {
+        sections.forEach((sec, i) => {
+            sec.classList.remove('deck-leaving', 'deck-entering');
+            sec.classList.toggle('is-active', i === index);
+        });
+        activeIndex = index;
+        docEl.dataset.deck = String(index);
+        docEl.dataset.deckId = sectionId(index);
+        setDiveTarget(index, total, direction || 0);
+        instantScrollTo(targetY(index));
+    }
+
+    function transitionTo(next, direction, pushHash) {
+        if (locked || next < 0 || next >= total || next === activeIndex) return false;
+        const previous = activeIndex;
+        const outgoing = sections[previous];
+        const incoming = sections[next];
+        const dir = next > previous ? 1 : -1;
+        locked = true;
+        setDiveTarget(next, total, dir || direction);
+
+        if (prefersReducedMotion) {
+            settleAt(next, dir);
+            if (pushHash) updateHash(next, false);
+            locked = false;
+            scheduleWheelReset();
+            return true;
+        }
+
+        outgoing.classList.add('deck-leaving');
+        window.setTimeout(() => {
+            outgoing.classList.remove('is-active');
+            incoming.classList.add('deck-entering');
+            instantScrollTo(targetY(next));
+            activeIndex = next;
+            docEl.dataset.deck = String(next);
+            docEl.dataset.deckId = sectionId(next);
+            void incoming.offsetWidth;
+            incoming.classList.remove('deck-entering');
+            incoming.classList.add('is-active');
+            if (pushHash) updateHash(next, false);
+            window.setTimeout(() => {
+                outgoing.classList.remove('deck-leaving');
+                locked = false;
+                scheduleWheelReset();
+            }, 420);
+        }, 230);
+        return true;
+    }
+
+    function realign() {
+        if (locked) return;
+        docEl.style.setProperty('--nav-h', navHeight() + 'px');
+        instantScrollTo(targetY(activeIndex), true);
+    }
+
+    // Initial state.
+    activeIndex = detectInitialIndex();
+    sections.forEach((sec, i) => sec.classList.toggle('is-active', i === activeIndex));
+    docEl.dataset.deck = String(activeIndex);
+    docEl.dataset.deckId = sectionId(activeIndex);
+    setDiveTarget(activeIndex, total, 0);
+    instantScrollTo(targetY(activeIndex), true);
+
+    // Anchor links (nav, hero buttons, brand) drive the same fade/dive transition.
+    document.addEventListener(
+        'click',
+        (event) => {
+            if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+                return;
+            }
+            const target = event.target;
+            const link = target && target.closest ? target.closest('a[href]') : null;
+            if (!link) return;
+            const href = link.getAttribute('href') || '';
+            if (!href.startsWith('#')) return;
+            const next = indexForHash(href);
+            if (next < 0) return;
+            event.preventDefault();
+            if (next === activeIndex) {
+                const sec = sections[activeIndex];
+                if (sec && typeof sec.scrollTo === 'function') {
+                    sec.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+                }
+                updateHash(activeIndex, false);
+                return;
+            }
+            transitionTo(next, next > activeIndex ? 1 : -1, true);
+        },
+        true
+    );
+
+    function syncFromLocation() {
+        if (locked) return;
+        const next = indexForHash(window.location.hash);
+        if (next < 0) return;
+        if (next !== activeIndex) {
+            transitionTo(next, next > activeIndex ? 1 : -1, false);
+        } else if (Math.abs(window.scrollY - targetY(activeIndex)) > 2) {
+            instantScrollTo(targetY(activeIndex));
+        }
+    }
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+
+    // Wheel: inner scroll first; when the section cannot move further, one
+    // gesture fades to the next/previous section and dives one matrix layer.
+    const wheelGesture = { mode: null, consumed: false, accum: 0, timer: 0 };
+    function clearWheelTimer() {
+        if (wheelGesture.timer) {
+            window.clearTimeout(wheelGesture.timer);
+            wheelGesture.timer = 0;
+        }
+    }
+    function resetWheelGesture() {
+        wheelGesture.timer = 0;
+        wheelGesture.mode = null;
+        wheelGesture.consumed = false;
+        wheelGesture.accum = 0;
+    }
+    function scheduleWheelReset() {
+        clearWheelTimer();
+        if (locked) return;
+        wheelGesture.timer = window.setTimeout(resetWheelGesture, 160);
+    }
+
+    function onWheel(event) {
+        if (event.ctrlKey) return;
+        let deltaY = event.deltaY;
+        if (event.deltaMode === 1) deltaY *= 16;
+        else if (event.deltaMode === 2) deltaY *= window.innerHeight;
+        if (!deltaY) return;
+
+        event.preventDefault();
+        if (locked) {
+            clearWheelTimer();
+            return;
+        }
+        scheduleWheelReset();
+        if (wheelGesture.consumed) return;
+
+        const sec = sections[activeIndex];
+        const dir = deltaY > 0 ? 1 : -1;
+
+        if (canScroll(sec, dir)) {
+            sec.scrollTop = clamp(
+                sec.scrollTop + deltaY,
+                0,
+                Math.max(0, sec.scrollHeight - sec.clientHeight)
+            );
+            wheelGesture.mode = 'inner';
+            return;
+        }
+
+        if (wheelGesture.mode === 'inner') {
+            // Same continuous gesture that just scrolled inside: only a fresh
+            // discrete mouse-wheel notch may step out on its first edge hit.
+            if (Math.abs(deltaY) >= 60) {
+                wheelGesture.mode = 'step';
+                wheelGesture.accum = 0;
+            } else {
+                return;
+            }
+        }
+        wheelGesture.mode = 'step';
+        wheelGesture.accum += deltaY;
+        if (Math.abs(wheelGesture.accum) >= 28) {
+            const next = activeIndex + (wheelGesture.accum > 0 ? 1 : -1);
+            wheelGesture.consumed = true;
+            clearWheelTimer();
+            if (next >= 0 && next < total) {
+                transitionTo(next, wheelGesture.accum > 0 ? 1 : -1, true);
+            } else {
+                scheduleWheelReset();
+            }
+        }
+    }
+    window.addEventListener('wheel', onWheel, { passive: false });
+
+    // Touch: a swipe scrolls inside a tall section; a fresh swipe at the edge
+    // steps exactly one section. Horizontal gestures (nav rail) are left alone.
+    const touchState = {
+        active: false,
+        id: null,
+        startX: 0,
+        startY: 0,
+        movedInner: false,
+        consumed: false,
+        mode: null,
+    };
+
+    function findTouch(list, id) {
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].identifier === id) return list[i];
+        }
+        return null;
+    }
+
+    function onTouchStart(event) {
+        if (event.touches.length !== 1) return;
+        const target = event.target;
+        if (target && target.closest && target.closest('.site-nav')) return;
+        const touch = event.touches[0];
+        touchState.active = true;
+        touchState.id = touch.identifier;
+        touchState.startX = touch.clientX;
+        touchState.startY = touch.clientY;
+        touchState.movedInner = false;
+        touchState.consumed = false;
+        touchState.mode = null;
+    }
+
+    function onTouchMove(event) {
+        if (!touchState.active) return;
+        const touch = findTouch(event.touches, touchState.id);
+        if (!touch) return;
+        if (locked) {
+            event.preventDefault();
+            return;
+        }
+        if (touchState.consumed) {
+            event.preventDefault();
+            return;
+        }
+        const dx = touchState.startX - touch.clientX;
+        const dy = touchState.startY - touch.clientY;
+        if (Math.abs(dx) > Math.abs(dy) && !touchState.movedInner && touchState.mode !== 'step') {
+            return;
+        }
+        const dir = dy > 0 ? 1 : -1;
+        if (!dir) return;
+        const sec = sections[activeIndex];
+        if (canScroll(sec, dir)) {
+            touchState.movedInner = true;
+            touchState.mode = 'inner';
+            return;
+        }
+        event.preventDefault();
+        if (touchState.movedInner || touchState.mode === 'inner' || touchState.consumed) return;
+        touchState.mode = 'step';
+        if (Math.abs(dy) >= 44) {
+            touchState.consumed = true;
+            const next = activeIndex + dir;
+            if (next >= 0 && next < total) {
+                transitionTo(next, dir, true);
+            }
+        }
+    }
+
+    function onTouchEnd(event) {
+        if (event.touches && event.touches.length) return;
+        touchState.active = false;
+        touchState.id = null;
+        touchState.mode = null;
+    }
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
+
+    // Keyboard support mirrors the same section/inside-scroll model.
+    function isEditableTarget(target) {
+        if (!target || !target.tagName) return false;
+        const tag = target.tagName.toLowerCase();
+        return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
+    }
+
+    function onKeyDown(event) {
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (isEditableTarget(event.target)) return;
+        const sec = sections[activeIndex];
+        const key = event.key;
+        let dir = 0;
+        let amount = 0;
+        if (key === 'ArrowDown') {
+            dir = 1;
+            amount = 80;
+        } else if (key === 'ArrowUp') {
+            dir = -1;
+            amount = 80;
+        } else if (key === 'PageDown') {
+            dir = 1;
+            amount = Math.max(120, sec.clientHeight * 0.85);
+        } else if (key === 'PageUp') {
+            dir = -1;
+            amount = Math.max(120, sec.clientHeight * 0.85);
+        } else if (key === ' ') {
+            if (event.target && event.target.closest && event.target.closest('button, a, summary')) return;
+            dir = event.shiftKey ? -1 : 1;
+            amount = Math.max(120, sec.clientHeight * 0.85);
+        } else if (key === 'Home') {
+            event.preventDefault();
+            if (!locked) transitionTo(0, -1, true);
+            return;
+        } else if (key === 'End') {
+            event.preventDefault();
+            if (!locked) transitionTo(total - 1, 1, true);
+            return;
+        } else {
+            return;
+        }
+        if (locked) {
+            event.preventDefault();
+            return;
+        }
+        if (canScroll(sec, dir)) {
+            event.preventDefault();
+            sec.scrollBy({ top: dir * amount, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+            return;
+        }
+        event.preventDefault();
+        transitionTo(activeIndex + dir, dir, true);
+    }
+    window.addEventListener('keydown', onKeyDown);
+
+    // Keep the active section aligned if the viewport/nav changes.
+    function onResize() {
+        if (resizeRaf) return;
+        resizeRaf = requestAnimationFrame(() => {
+            resizeRaf = 0;
+            realign();
+        });
+    }
+    window.addEventListener('resize', onResize);
+    if ('ResizeObserver' in window && nav) {
+        const navObserver = new ResizeObserver(() => {
+            docEl.style.setProperty('--nav-h', navHeight() + 'px');
+            onResize();
+        });
+        navObserver.observe(nav);
+    }
+
+    // Manual scrollbar / browser-initiated scroll settles on the nearest section.
+    window.addEventListener(
+        'scroll',
+        () => {
+            if (locked) return;
+            if (performance.now() < ignoreScrollUntil && Math.abs(window.scrollY - ignoreScrollY) <= 3) {
+                return;
+            }
+            if (externalScrollTimer) window.clearTimeout(externalScrollTimer);
+            externalScrollTimer = window.setTimeout(() => {
+                externalScrollTimer = 0;
+                if (locked) return;
+                const y = window.scrollY;
+                if (performance.now() < ignoreScrollUntil && Math.abs(y - ignoreScrollY) <= 3) return;
+                let best = activeIndex;
+                let bestDistance = Infinity;
+                sections.forEach((sec, i) => {
+                    const distance = Math.abs(y - sec.offsetTop);
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        best = i;
+                    }
+                });
+                if (best !== activeIndex) {
+                    settleAt(best, best > activeIndex ? 1 : -1);
+                } else if (Math.abs(y - targetY(activeIndex)) > 2) {
+                    instantScrollTo(targetY(activeIndex));
+                }
+            }, 140);
+        },
+        { passive: true }
+    );
+
+    window.addEventListener('load', () => {
+        if (!locked) realign();
     });
 }
 
@@ -357,6 +838,7 @@ function buildRainGeometry(THREE) {
 }
 
 function fallbackNoWebgl() {
+    diveState.onTarget = null;
     docEl.classList.add('no-webgl');
 }
 
@@ -429,17 +911,24 @@ function mountMatrix(THREE, canvas) {
 
     const densityFor = (value) => BASE_DENSITY + (1 - BASE_DENSITY) * smooth01(clamp(value / 0.42, 0, 1));
 
-    let maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-    let targetDive = clamp(window.scrollY / maxScroll, 0, 1);
+    let targetDive = clamp(diveState.target, 0, 1);
     let dive = targetDive;
     let boost = 0;
     let boostTarget = 0;
     let rainTime = 0;
-    let lastScrollY = window.scrollY;
     let last = performance.now();
     let rafId = 0;
     let running = false;
     let resizeRaf = 0;
+
+    diveState.onTarget = (value, direction) => {
+        targetDive = clamp(value, 0, 1);
+        if (direction) boostTarget = Math.max(boostTarget, 0.85);
+        if (prefersReducedMotion) {
+            dive = targetDive;
+            renderStatic();
+        }
+    };
 
     function renderStatic() {
         camera.position.z = -dive * TRAVEL;
@@ -489,35 +978,22 @@ function mountMatrix(THREE, canvas) {
         }
     }
 
-    function syncScroll() {
-        const y = window.scrollY;
-        lastScrollY = y;
-        targetDive = clamp(y / maxScroll, 0, 1);
-    }
-
-    function onScroll() {
-        const y = window.scrollY;
-        const delta = Math.abs(y - lastScrollY) / 90;
-        boostTarget = Math.max(boostTarget, Math.min(1, delta));
-        lastScrollY = y;
-        targetDive = clamp(y / maxScroll, 0, 1);
+    function resetDiveToTarget() {
+        targetDive = clamp(diveState.target, 0, 1);
+        return targetDive;
     }
 
     function applyViewport() {
         const width = Math.max(1, window.innerWidth);
         const height = Math.max(1, window.innerHeight);
-        maxScroll = Math.max(1, document.documentElement.scrollHeight - height);
         renderer.setPixelRatio(currentDpr());
         renderer.setSize(width, height, false);
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
 
         if (prefersReducedMotion) {
-            dive = clamp(window.scrollY / maxScroll, 0, 1);
-            targetDive = dive;
+            dive = resetDiveToTarget();
             renderStatic();
-        } else {
-            syncScroll();
         }
     }
 
@@ -533,18 +1009,9 @@ function mountMatrix(THREE, canvas) {
         if (document.hidden) {
             stopLoop();
         } else if (!prefersReducedMotion) {
-            syncScroll();
+            resetDiveToTarget();
             startLoop();
         }
-    }
-
-    let bodyObserver = null;
-    if ('ResizeObserver' in window && !prefersReducedMotion) {
-        bodyObserver = new ResizeObserver(() => {
-            maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-            targetDive = clamp(window.scrollY / maxScroll, 0, 1);
-        });
-        bodyObserver.observe(document.body);
     }
 
     window.addEventListener('resize', onResize);
@@ -555,12 +1022,10 @@ function mountMatrix(THREE, canvas) {
         'webglcontextlost',
         (event) => {
             event.preventDefault();
-            fallbackNoWebgl();
             stopLoop();
-            window.removeEventListener('scroll', onScroll);
+            fallbackNoWebgl();
             window.removeEventListener('resize', onResize);
             document.removeEventListener('visibilitychange', onVisibility);
-            if (bodyObserver) bodyObserver.disconnect();
         },
         false
     );
@@ -568,7 +1033,6 @@ function mountMatrix(THREE, canvas) {
     if (prefersReducedMotion) {
         renderStatic();
     } else {
-        window.addEventListener('scroll', onScroll, { passive: true });
         startLoop();
     }
 }
@@ -593,10 +1057,12 @@ function initMatrix() {
 }
 
 function boot() {
+    initDeck();
+    if (!docEl.classList.contains('deck-ready')) updateDive(0);
     initReveals();
     initDecode();
-    updateDive(0);
     initMatrix();
+    window.__matrixDiveBooted = true;
 }
 
 if (document.readyState === 'loading') {

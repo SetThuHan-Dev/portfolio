@@ -1083,6 +1083,29 @@
     <!-- Interactive Scripts -->
     <script src="scripts/portfolio_interactive.js?v=20261223-1"></script>
     <script src="scripts/text_animation.js?v=20261223-1"></script>
+    <script>
+        window.__matrixDiveBooted = false;
+        (function () {
+            function markModuleFailure() {
+                if (!window.__matrixDiveBooted) {
+                    document.documentElement.classList.remove('deck-ready');
+                    document.documentElement.classList.add('no-webgl');
+                }
+            }
+            var tag = document.currentScript;
+            var moduleTag = tag && tag.nextElementSibling;
+            if (moduleTag && moduleTag.tagName === 'SCRIPT') {
+                moduleTag.addEventListener('error', markModuleFailure);
+            }
+            window.addEventListener('error', function (event) {
+                var target = event.target;
+                if (target && target.tagName === 'SCRIPT' && /matrix-dive\.js/.test(target.src || '')) {
+                    markModuleFailure();
+                }
+            }, true);
+            window.setTimeout(markModuleFailure, 3500);
+        })();
+    </script>
     <script type="module" src="scripts/matrix-dive.js?v=20261223-1"></script>
 </body>
 </html>

@@ -137,7 +137,7 @@ section,
     top: 50%;
     transform: translateY(-50%);
     z-index: 5;
-    display: flex;
+    display: none;
     flex-direction: column;
     align-items: center;
     gap: 8px;
@@ -148,6 +148,10 @@ section,
     letter-spacing: 0.12em;
     text-transform: uppercase;
     color: var(--accent);
+}
+
+html.deck-ready .depth-hud {
+    display: flex;
 }
 
 .depth-hud-label {
@@ -180,7 +184,8 @@ section,
 }
 
 html.no-webgl #matrix-canvas,
-html.no-webgl .depth-hud {
+html.no-webgl .depth-hud,
+html.no-webgl.deck-ready .depth-hud {
     display: none;
 }
 
@@ -732,13 +737,13 @@ word {
     margin: 0;
 }
 
-html.js [data-reveal] {
+html.deck-ready [data-reveal] {
     opacity: 0;
     transform: translateY(14px);
     transition: opacity 0.5s ease, transform 0.5s ease;
 }
 
-html.js [data-reveal].is-visible {
+html.deck-ready [data-reveal].is-visible {
     opacity: 1;
     transform: translateY(0);
 }
@@ -1653,11 +1658,102 @@ html.js [data-reveal].is-visible {
 }
 
 /* ==========================================================================
+   Scroll deck — one section per gesture, inner scroll for tall sections
+   ========================================================================== */
+
+html.deck-ready {
+    scroll-padding-top: 0;
+    scroll-snap-type: y mandatory;
+    overscroll-behavior-y: none;
+}
+
+html.deck-ready body {
+    overflow-x: hidden;
+}
+
+html.deck-ready .site-nav {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+}
+
+html.deck-ready header.hero-section,
+html.deck-ready .section-container,
+html.deck-ready .contact-section {
+    position: relative;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    margin: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: var(--accent-line-strong) transparent;
+}
+
+html.deck-ready header.hero-section::-webkit-scrollbar,
+html.deck-ready .section-container::-webkit-scrollbar,
+html.deck-ready .contact-section::-webkit-scrollbar {
+    width: 6px;
+}
+
+html.deck-ready header.hero-section::-webkit-scrollbar-thumb,
+html.deck-ready .section-container::-webkit-scrollbar-thumb,
+html.deck-ready .contact-section::-webkit-scrollbar-thumb {
+    background: var(--accent-line-strong);
+    border-radius: 6px;
+}
+
+html.deck-ready header.hero-section {
+    align-items: flex-start;
+    padding: calc(var(--nav-h, 64px) + 8px) 0 12px;
+}
+
+html.deck-ready header.hero-section > .container-custom,
+html.deck-ready .contact-section > .container-custom {
+    margin-top: auto;
+    margin-bottom: auto;
+}
+
+html.deck-ready .section-container {
+    padding: calc(var(--nav-h, 64px) + 22px) 16px 36px;
+}
+
+html.deck-ready .contact-section {
+    justify-content: flex-start;
+    padding: calc(var(--nav-h, 64px) + 20px) 16px 24px;
+}
+
+html.deck-ready .deck-section {
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity 0.38s ease, transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.deck-ready .deck-section.deck-leaving {
+    opacity: 0;
+    transform: translateY(-10px);
+    transition-duration: 0.22s;
+    pointer-events: none;
+}
+
+html.deck-ready .deck-section.deck-entering {
+    opacity: 0;
+    transform: translateY(10px);
+    transition: none;
+}
+
+/* ==========================================================================
    Responsive
    ========================================================================== */
 
 @media (max-width: 1100px) {
-    .depth-hud {
+    html.deck-ready .depth-hud {
         display: none;
     }
 }
@@ -1716,7 +1812,7 @@ html.js [data-reveal].is-visible {
 
 @media (max-width: 680px) {
     html {
-        scroll-padding-top: 124px;
+        scroll-padding-top: 118px;
     }
 
     .container-custom {
@@ -1799,9 +1895,15 @@ html.js [data-reveal].is-visible {
         animation: none !important;
     }
 
-    html.js [data-reveal] {
+    html.deck-ready [data-reveal] {
         opacity: 1;
         transform: none;
+        transition: none;
+    }
+
+    html.deck-ready .deck-section,
+    html.deck-ready .deck-section.deck-leaving,
+    html.deck-ready .deck-section.deck-entering {
         transition: none;
     }
 }
