@@ -26,12 +26,16 @@ function updateDive(dive) {
 const diveState = {
     target: 0,
     total: 7,
+    targetIndex: 0,
+    sections: null,
     onTarget: null,
+    onEnter: null,
 };
 
 function setDiveTarget(index, total, direction) {
     const value = total > 1 ? clamp(index / (total - 1), 0, 1) : 0;
     diveState.target = value;
+    diveState.targetIndex = index;
     if (typeof diveState.onTarget === 'function') {
         diveState.onTarget(value, direction || 0);
     } else {
@@ -140,6 +144,7 @@ function initDeck() {
 
     const total = sections.length;
     diveState.total = total;
+    diveState.sections = sections;
     const nav = document.querySelector('.site-nav');
     const navHeight = () => (nav ? nav.offsetHeight : 64);
     try {
@@ -182,6 +187,9 @@ function initDeck() {
     function instantScrollTo(y, keepIgnore) {
         const prev = docEl.style.scrollBehavior;
         docEl.style.scrollBehavior = 'auto';
+        // Flush the inline scroll-behavior before scrolling; otherwise a
+        // pending smooth-scroll animation can swallow this jump.
+        void docEl.offsetHeight;
         window.scrollTo(0, y);
         docEl.style.scrollBehavior = prev;
         ignoreScrollY = Math.round(window.scrollY);
@@ -234,6 +242,9 @@ function initDeck() {
         docEl.dataset.deckId = sectionId(index);
         setDiveTarget(index, total, direction || 0);
         instantScrollTo(targetY(index));
+        if (typeof diveState.onEnter === 'function') {
+            diveState.onEnter(index, sections[index]);
+        }
     }
 
     function transitionTo(next, direction, pushHash) {
@@ -253,6 +264,11 @@ function initDeck() {
             return true;
         }
 
+        // Native scroll snapping reacts to the leaving section's transform and
+        // animates the window scroll for hundreds of ms, which would pull the
+        // destination out of view while the word particles reassemble into its
+        // heading. Hold snapping off until the deck settles on the exact target.
+        docEl.style.scrollSnapType = 'none';
         outgoing.classList.add('deck-leaving');
         window.setTimeout(() => {
             outgoing.classList.remove('is-active');
@@ -264,9 +280,14 @@ function initDeck() {
             void incoming.offsetWidth;
             incoming.classList.remove('deck-entering');
             incoming.classList.add('is-active');
+            if (typeof diveState.onEnter === 'function') {
+                diveState.onEnter(next, incoming);
+            }
             if (pushHash) updateHash(next, false);
             window.setTimeout(() => {
                 outgoing.classList.remove('deck-leaving');
+                instantScrollTo(targetY(next));
+                docEl.style.scrollSnapType = '';
                 locked = false;
                 scheduleWheelReset();
             }, 420);
@@ -727,110 +748,9 @@ void main() {
 }
 `;
 
-/* Word portals: each section has a station of tiled glyph-walls suspended in
-   the tunnel. Stepping flies the camera through that station's words, where
-   the glyphs scatter outward as they pass the lens. */
-
-const PORTAL_WORDS = [
-    ['SET THU HAN', 'UNITY', 'GAME ENGINEER', 'PLAYSTATION 5', 'WEBGL', 'SHADERS', 'MULTIPLAYER', '60 FPS'],
-    ['PROJECTS', 'PROTOTYPES', 'MEGA CAT', 'DKMADS', 'MYANMAR51', 'GAME JAMS', 'PS5', 'MOBILE'],
-    ['SHADERS', 'TECHNICAL ART', 'URP / HDRP', 'RENDER FEATURES', 'ARCHITECTURE', 'R&D', 'SRP', 'UNITY'],
-    ['EXPERIENCE', 'WORK', 'CONSOLE', 'MOBILE', 'WEBGL', 'MULTIPLAYER', 'STUDIO', 'SHIPPED'],
-    ['SKILLS', 'TECHNICAL', 'PROGRAMMING', 'GRAPHICS', 'OPTIMIZATION', 'UNITY', 'C#', 'TOOLCHAINS'],
-    ['EDUCATION', 'CERTIFICATIONS', 'MECHATRONICS', 'ROBOTICS', 'AUTOMATION', 'B.ENG', '2013 - 2019', 'ENGINEERING'],
-    ["LET'S BUILD", 'GREAT GAMES', 'CONTACT', 'AVAILABLE', 'GAME ENGINEERING', 'TECHNICAL ART', 'EMAIL', 'HELLO'],
-];
-
-const PORTAL_SLOTS = [
-    { x: -0.35, y: 0.35, z: 0.45, angle: -0.05, tilt: 0.08, size: 0.5, alpha: 0.92, mix: 0.85 },
-    { x: 1.3, y: 1.05, z: -0.5, angle: 0.08, tilt: -0.1, size: 0.4, alpha: 0.76, mix: 0.45 },
-    { x: 1.5, y: -0.9, z: 0.65, angle: -0.07, tilt: 0.06, size: 0.4, alpha: 0.72, mix: 0.55 },
-    { x: -1.75, y: 1.2, z: -0.85, angle: 0.1, tilt: 0.05, size: 0.36, alpha: 0.62, mix: 0.3 },
-    { x: -1.85, y: -1.05, z: -0.15, angle: 0.06, tilt: -0.08, size: 0.38, alpha: 0.66, mix: 0.4 },
-    { x: 0.35, y: 1.5, z: 0.9, angle: -0.04, tilt: 0.04, size: 0.34, alpha: 0.6, mix: 0.25 },
-    { x: 0.15, y: -1.5, z: -1.1, angle: 0.03, tilt: -0.04, size: 0.34, alpha: 0.6, mix: 0.2 },
-    { x: -0.1, y: -0.1, z: -1.3, angle: 0.0, tilt: 0.03, size: 0.38, alpha: 0.62, mix: 0.9 },
-];
-
-const PORTAL_ATLAS_SIZE = 1024;
-const PORTAL_ATLAS_COLS = 8;
-const PORTAL_ATLAS_CELL = PORTAL_ATLAS_SIZE / PORTAL_ATLAS_COLS;
-const PORTAL_FONT = '700 104px "Fira Code", monospace';
-const PORTAL_FLIGHT_MS = 460;
-
-const portalScaleFor = (aspect) => clamp(aspect / 1.4, 0.34, 1.0);
-
-const PORTAL_VERTEX_SHADER = /* glsl */ `
-uniform float uCameraZ;
-uniform float uPortalAlpha;
-uniform float uPortalScale;
-uniform float uBoost;
-
-attribute vec3 aCenter;
-attribute vec4 aUvRect;
-attribute vec4 aGlyph; // size, roll, alpha, accent->bright mix
-attribute float aSeed;
-
-varying vec2 vUv;
-varying float vAlpha;
-varying float vMix;
-
-void main() {
-    // Distance in front of the camera; the camera looks down -Z.
-    float d = uCameraZ - aCenter.z;
-
-    float nearFade = smoothstep(0.15, 0.55, d);
-    float farFade = 1.0 - smoothstep(3.4, 4.5, d);
-    float vis = nearFade * farFade * uPortalAlpha;
-    float close = 1.0 - smoothstep(0.35, 2.4, d);
-    float burst = close * close;
-
-    // Push glyphs out from the tunnel axis and scatter them as we fly through.
-    vec2 radial = aCenter.xy * uPortalScale;
-    float rl = length(radial);
-    vec2 dir = rl > 0.001 ? radial / rl : vec2(0.0, 1.0);
-    float ang = aSeed * 6.2831853;
-    dir = normalize(dir + 0.45 * vec2(cos(ang), sin(ang)));
-
-    vec2 center = radial + dir * burst * (1.1 + aSeed * 1.4) * uPortalScale;
-    float roll = aGlyph.y + burst * (aSeed - 0.5) * 2.4;
-    float size = aGlyph.x * uPortalScale * (1.0 + burst * 0.25);
-
-    vec2 corner = position.xy * size;
-    float cr = cos(roll);
-    float sr = sin(roll);
-    vec2 rc = vec2(corner.x * cr - corner.y * sr, corner.x * sr + corner.y * cr);
-
-    vec3 viewPos = vec3(center + rc, d * -1.0);
-    gl_Position = projectionMatrix * vec4(viewPos, 1.0);
-
-    vUv = aUvRect.xy + uv * aUvRect.zw;
-    vAlpha = vis * min(1.0, aGlyph.z * (0.95 + burst * 0.6 + uBoost * 0.35));
-    vMix = clamp(aGlyph.w + burst * 0.6, 0.0, 1.0);
-
-    if (vis <= 0.001) {
-        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-        vAlpha = 0.0;
-    }
-}
-`;
-
-const PORTAL_FRAGMENT_SHADER = /* glsl */ `
-uniform sampler2D uGlyphAtlas;
-uniform vec3 uAccent;
-uniform vec3 uBright;
-
-varying vec2 vUv;
-varying float vAlpha;
-varying float vMix;
-
-void main() {
-    float mask = texture2D(uGlyphAtlas, vUv).a;
-    if (mask < 0.02 || vAlpha < 0.004) discard;
-    vec3 col = mix(uAccent, uBright, clamp(vMix, 0.0, 1.0)) * 1.18;
-    gl_FragColor = vec4(col, mask * vAlpha);
-}
-`;
+/* Word dive transition: one destination word condenses out of the rain, the
+   camera punches through it, and its particles reassemble into the incoming
+   section's heading. Drawn on a transparent 2D overlay above the content. */
 
 function mulberry32(seed) {
     let a = seed >>> 0;
@@ -944,108 +864,667 @@ function buildRainGeometry(THREE) {
     return geometry;
 }
 
-function buildWordAtlas(THREE) {
-    const chars = [];
-    PORTAL_WORDS.forEach((station) => {
-        station.forEach((word) => {
-            Array.from(word).forEach((ch) => {
-                if (ch !== ' ' && chars.indexOf(ch) === -1) chars.push(ch);
-            });
-        });
-    });
-    if (chars.length > PORTAL_ATLAS_COLS * PORTAL_ATLAS_COLS) return null;
+const SECTION_WORDS = [
+    ['SET THU HAN', 'UNITY', 'GAME ENGINEER', 'PLAYSTATION 5', 'WEBGL', 'SHADERS', 'MULTIPLAYER', '60 FPS'],
+    ['PROJECTS', 'PROTOTYPES', 'MEGA CAT', 'DKMADS', 'MYANMAR51', 'GAME JAMS', 'PS5', 'MOBILE'],
+    ['SHADERS', 'TECHNICAL ART', 'URP / HDRP', 'RENDER FEATURES', 'ARCHITECTURE', 'R&D', 'SRP', 'UNITY'],
+    ['EXPERIENCE', 'WORK', 'CONSOLE', 'MOBILE', 'WEBGL', 'MULTIPLAYER', 'STUDIO', 'SHIPPED'],
+    ['SKILLS', 'TECHNICAL', 'PROGRAMMING', 'GRAPHICS', 'OPTIMIZATION', 'UNITY', 'C#', 'TOOLCHAINS'],
+    ['EDUCATION', 'CERTIFICATIONS', 'MECHATRONICS', 'ROBOTICS', 'AUTOMATION', 'B.ENG', '2013 - 2019', 'ENGINEERING'],
+    ["LET'S BUILD", 'GREAT GAMES', 'CONTACT', 'AVAILABLE', 'GAME ENGINEERING', 'TECHNICAL ART', 'EMAIL', 'HELLO'],
+];
 
-    const canvas = document.createElement('canvas');
-    canvas.width = PORTAL_ATLAS_SIZE;
-    canvas.height = PORTAL_ATLAS_SIZE;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    ctx.clearRect(0, 0, PORTAL_ATLAS_SIZE, PORTAL_ATLAS_SIZE);
-    ctx.font = PORTAL_FONT;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ffffff';
-    ctx.shadowColor = 'rgba(255, 255, 255, 0.55)';
-    ctx.shadowBlur = 8;
+const DIVE_FLIGHT_MS = 600;
+const FX_PARTICLES = 440;
+const FX_WORD_FONT = '"Fira Code", "cascadia", monospace';
 
-    const uv = Object.create(null);
-    chars.forEach((ch, index) => {
-        const col = index % PORTAL_ATLAS_COLS;
-        const row = Math.floor(index / PORTAL_ATLAS_COLS);
-        const cx = col * PORTAL_ATLAS_CELL + PORTAL_ATLAS_CELL / 2;
-        const cy = row * PORTAL_ATLAS_CELL + PORTAL_ATLAS_CELL / 2 + 2;
-        ctx.fillText(ch, cx, cy);
-        uv[ch] = [
-            col / PORTAL_ATLAS_COLS,
-            1 - (row + 1) / PORTAL_ATLAS_COLS,
-            1 / PORTAL_ATLAS_COLS,
-            1 / PORTAL_ATLAS_COLS,
-        ];
-    });
-
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.minFilter = THREE.LinearFilter;
-    texture.magFilter = THREE.LinearFilter;
-    texture.generateMipmaps = false;
-    texture.wrapS = THREE.ClampToEdgeWrapping;
-    texture.wrapT = THREE.ClampToEdgeWrapping;
-    texture.needsUpdate = true;
-
-    return { texture, uv };
+function easeOutCubic(x) {
+    const inv = 1 - x;
+    return 1 - inv * inv * inv;
 }
 
-function buildPortalGeometry(THREE, atlas, total) {
-    const rand = mulberry32(0x5ec710a);
-    const step = total > 1 ? TRAVEL / (total - 1) : TRAVEL;
-    const centers = [];
-    const uvRects = [];
-    const glyphs = [];
-    const seeds = [];
+function easeInCubic(x) {
+    return x * x * x;
+}
 
-    for (let i = 0; i < total; i++) {
-        const words = PORTAL_WORDS[i % PORTAL_WORDS.length];
-        // wall of section i sits midway between the settled cameras of i-1 and i
-        const wallZ = -(i - 0.5) * step;
-        words.forEach((word, wi) => {
-            const slot = PORTAL_SLOTS[wi % PORTAL_SLOTS.length];
-            const chars = Array.from(word);
-            const n = chars.length;
-            const size = Math.min(slot.size, 4.2 / (n * 0.5 + 0.5));
-            const spacing = size * 0.5;
-            const ca = Math.cos(slot.angle);
-            const sa = Math.sin(slot.angle);
-            for (let j = 0; j < n; j++) {
-                const uv = atlas.uv[chars[j]];
-                if (!uv) continue;
-                const lx = (j - (n - 1) / 2) * spacing;
-                centers.push(
-                    slot.x + lx * ca,
-                    slot.y + lx * sa,
-                    wallZ + slot.z + lx * slot.tilt
-                );
-                uvRects.push(uv[0], uv[1], uv[2], uv[3]);
-                glyphs.push(size, slot.angle, slot.alpha * (0.86 + rand() * 0.14), slot.mix);
-                seeds.push(rand());
-            }
-        });
+function easeInOutCubic(x) {
+    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+function inkCountAtStep(data, width, height, step, threshold) {
+    const half = Math.floor(step / 2);
+    let count = 0;
+    for (let y = half; y < height; y += step) {
+        const row = y * width * 4;
+        for (let x = half; x < width; x += step) {
+            if (data[row + x * 4 + 3] > threshold) count++;
+        }
+    }
+    return count;
+}
+
+function inkPointsAtStep(data, width, height, step, threshold) {
+    const half = Math.floor(step / 2);
+    const points = [];
+    for (let y = half; y < height; y += step) {
+        const row = y * width * 4;
+        for (let x = half; x < width; x += step) {
+            if (data[row + x * 4 + 3] > threshold) points.push({ x, y });
+        }
+    }
+    return points;
+}
+
+function sampleInkData(data, width, height, target) {
+    const threshold = 48;
+    if (inkCountAtStep(data, width, height, 1, threshold) < Math.min(60, target * 0.25)) {
+        return null;
     }
 
-    const plane = new THREE.PlaneGeometry(1, 1);
-    const geometry = new THREE.InstancedBufferGeometry();
-    geometry.index = plane.index;
-    geometry.setAttribute('position', plane.getAttribute('position'));
-    geometry.setAttribute('uv', plane.getAttribute('uv'));
-    geometry.setAttribute('aCenter', new THREE.InstancedBufferAttribute(new Float32Array(centers), 3));
-    geometry.setAttribute('aUvRect', new THREE.InstancedBufferAttribute(new Float32Array(uvRects), 4));
-    geometry.setAttribute('aGlyph', new THREE.InstancedBufferAttribute(new Float32Array(glyphs), 4));
-    geometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(seeds), 1));
-    geometry.instanceCount = seeds.length;
+    let chosen = null;
+    for (let step = 2; step <= 18; step++) {
+        if (inkCountAtStep(data, width, height, step, threshold) >= target) chosen = step;
+        else if (chosen !== null) break;
+    }
 
-    return geometry;
+    let points = inkPointsAtStep(data, width, height, chosen || 1, threshold);
+    if (points.length < target) {
+        points = inkPointsAtStep(data, width, height, 1, threshold);
+        if (!points.length) return null;
+    }
+    if (points.length <= target) {
+        const out = points.slice();
+        while (out.length < target) out.push(points[out.length % points.length]);
+        return out;
+    }
+
+    const picked = new Array(target);
+    for (let i = 0; i < target; i++) {
+        picked[i] = points[Math.min(points.length - 1, Math.floor(((i + 0.5) * points.length) / target))];
+    }
+    return picked;
+}
+
+function fallbackClusterPoints(centerX, centerY, width, height, count) {
+    const points = [];
+    const cols = Math.max(1, Math.ceil(Math.sqrt(count * 2.4)));
+    const rows = Math.max(1, Math.ceil(count / cols));
+    const spanX = Math.min(width * 0.55, 620);
+    const spanY = Math.min(height * 0.16, 96);
+    for (let i = 0; i < count; i++) {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        points.push({
+            x: centerX + ((col + 0.5) / cols - 0.5) * spanX,
+            y: centerY + ((row + 0.5) / rows - 0.5) * spanY,
+        });
+    }
+    return points;
+}
+
+function buildWordFxPoints(text, viewportW, viewportH, count) {
+    const label = String(text || 'MATRIX').trim() || 'MATRIX';
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+
+    const fontAt = (size) => `700 ${size}px ${FX_WORD_FONT}`;
+    let size = 120;
+    ctx.font = fontAt(size);
+    const natural = Math.max(1, ctx.measureText(label).width);
+    const maxWidth = clamp(viewportW * 0.8, 180, 820);
+    size = clamp((size * maxWidth) / natural, 26, Math.min(150, viewportH * 0.22));
+    ctx.font = fontAt(size);
+    const metrics = ctx.measureText(label);
+    const ascent = Math.max(metrics.actualBoundingBoxAscent || size * 0.76, size * 0.5);
+    const descent = Math.max(metrics.actualBoundingBoxDescent || size * 0.08, size * 0.05);
+    const pad = Math.ceil(size * 0.22);
+    canvas.width = Math.max(2, Math.ceil(metrics.width + pad * 2));
+    canvas.height = Math.max(2, Math.ceil(ascent + descent + pad * 2));
+
+    ctx.font = fontAt(size);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(label, canvas.width / 2, pad + ascent);
+
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const points = sampleInkData(image.data, canvas.width, canvas.height, count);
+    if (!points) return null;
+    const center = { x: viewportW * 0.5, y: viewportH * 0.46 };
+    return {
+        points: points.map((p) => ({
+            x: center.x - canvas.width / 2 + p.x,
+            y: center.y - canvas.height / 2 + p.y,
+        })),
+        center,
+        size,
+    };
+}
+
+function transformHeadingText(text, textTransform) {
+    if (textTransform === 'uppercase') return text.toUpperCase();
+    if (textTransform === 'lowercase') return text.toLowerCase();
+    if (textTransform === 'capitalize') {
+        return text.replace(/(^|\s)(\S)/g, (match, space, ch) => space + ch.toUpperCase());
+    }
+    return text;
+}
+
+function wrapTextLines(ctx, text, maxWidth) {
+    const words = text.split(/\s+/).filter(Boolean);
+    const lines = [];
+    let current = '';
+    for (let i = 0; i < words.length; i++) {
+        const candidate = current ? current + ' ' + words[i] : words[i];
+        if (current && ctx.measureText(candidate).width > maxWidth) {
+            lines.push(current);
+            current = words[i];
+        } else {
+            current = candidate;
+        }
+    }
+    if (current) lines.push(current);
+    return lines.length ? lines : [text];
+}
+
+function ancestorTranslateY(element, stopElement) {
+    let total = 0;
+    let node = element;
+    while (node && node.nodeType === 1) {
+        const transform = getComputedStyle(node).transform;
+        if (transform && transform !== 'none') {
+            try {
+                total += new DOMMatrixReadOnly(transform).m42;
+            } catch (err) {
+                /* ignore unsupported transform parsing */
+            }
+        }
+        if (node === stopElement) break;
+        node = node.parentElement;
+    }
+    return total;
+}
+
+function getHeadingInfo(section) {
+    if (!section) return null;
+    const el = section.querySelector('#title, .hero-title, .section-title, .contact-title, h1, h2');
+    if (!el) return null;
+    const span = el.querySelector('.decode-text');
+    let raw = '';
+    if (span && span.dataset.original) {
+        raw = span.dataset.original;
+    } else if (el.id === 'title') {
+        raw = el.getAttribute('aria-label') || el.textContent || '';
+    } else {
+        raw = el.textContent || '';
+    }
+    raw = raw.replace(/\s+/g, ' ').trim();
+    if (!raw) return null;
+    const cs = getComputedStyle(el);
+    return {
+        el,
+        span,
+        raw,
+        cs,
+        rect: el.getBoundingClientRect(),
+        fontSize: parseFloat(cs.fontSize) || 42,
+        font: `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`,
+        letterSpacing: cs.letterSpacing,
+        align: cs.textAlign === 'center' ? 'center' : cs.textAlign === 'right' || cs.textAlign === 'end' ? 'right' : 'left',
+    };
+}
+
+function extractDomLineRects(span, source, fontSize) {
+    const node = span && span.firstChild;
+    if (!node || node.nodeType !== 3 || node.nodeValue.length !== source.length) return null;
+    const range = document.createRange();
+    const lines = [];
+    let current = null;
+    for (let i = 0; i < source.length; i++) {
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const rect = range.getBoundingClientRect();
+        if (!rect || rect.width < 0.05) {
+            if (current) current.text += source[i];
+            continue;
+        }
+        const cy = rect.top + rect.height / 2;
+        if (!current || Math.abs(cy - current.anchorCy) > Math.max(2, fontSize * 0.35)) {
+            current = {
+                anchorCy: cy,
+                cy,
+                top: rect.top,
+                bottom: rect.bottom,
+                left: rect.left,
+                right: rect.right,
+                text: source[i],
+            };
+            lines.push(current);
+        } else {
+            current.text += source[i];
+            current.top = Math.min(current.top, rect.top);
+            current.bottom = Math.max(current.bottom, rect.bottom);
+            current.left = Math.min(current.left, rect.left);
+            current.right = Math.max(current.right, rect.right);
+            current.cy = (current.top + current.bottom) / 2;
+        }
+    }
+    return lines
+        .map((line) => ({ ...line, text: line.text.replace(/\s+/g, ' ').trim() }))
+        .filter((line) => line.text);
+}
+
+function drawLinesMask(lines, viewportW, viewportH, font, letterSpacing) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(viewportW));
+    canvas.height = Math.max(1, Math.ceil(viewportH));
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = font;
+    if ('letterSpacing' in ctx) {
+        ctx.letterSpacing = letterSpacing && letterSpacing !== 'normal' ? letterSpacing : '0px';
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.textBaseline = 'middle';
+    for (const line of lines) {
+        ctx.textAlign = line.align;
+        ctx.fillText(line.text, line.x, line.y);
+    }
+    return canvas;
+}
+
+function buildFallbackHeadingPoints(info, viewportW, viewportH, count) {
+    const cs = info ? info.cs : null;
+    const raw = info ? transformHeadingText(info.raw, cs.textTransform) : 'SECTION';
+    const fontFamily = cs ? cs.fontFamily : FX_WORD_FONT;
+    const fontWeight = cs ? cs.fontWeight : '700';
+    const fontStyle = cs ? cs.fontStyle : 'normal';
+    const baseSize = info ? Math.min(info.fontSize, 64, viewportH * 0.13) : 48;
+    const measureCanvas = document.createElement('canvas');
+    const probe = measureCanvas.getContext('2d');
+    if (!probe) {
+        return fallbackClusterPoints(viewportW * 0.5, viewportH * 0.32, viewportW, viewportH, count);
+    }
+    const fontAt = (size) => `${fontStyle} ${fontWeight} ${size}px ${fontFamily}`;
+    const maxWidth = viewportW * 0.82;
+    let fontSize = Math.max(20, baseSize);
+    probe.font = fontAt(fontSize);
+    let lines = wrapTextLines(probe, raw, maxWidth);
+    let widest = Math.max(...lines.map((line) => probe.measureText(line).width), 1);
+    if (widest > maxWidth) {
+        fontSize = Math.max(18, (fontSize * maxWidth) / widest);
+        probe.font = fontAt(fontSize);
+        lines = wrapTextLines(probe, raw, maxWidth);
+    }
+    const lineHeight = fontSize * 1.12;
+    const centerX = viewportW * 0.5;
+    const firstY = viewportH * 0.3 - ((lines.length - 1) * lineHeight) / 2;
+    const drawLines = lines.map((text, i) => ({
+        text,
+        x: centerX,
+        y: firstY + i * lineHeight,
+        align: 'center',
+    }));
+    const mask = drawLinesMask(drawLines, viewportW, viewportH, fontAt(fontSize), cs ? cs.letterSpacing : 'normal');
+    if (!mask) {
+        return fallbackClusterPoints(centerX, viewportH * 0.3, viewportW, viewportH, count);
+    }
+    const region = {
+        x: Math.max(0, Math.floor(viewportW * 0.06)),
+        y: Math.max(0, Math.floor(firstY - lineHeight)),
+        w: Math.max(1, Math.ceil(viewportW * 0.88)),
+        h: Math.max(1, Math.ceil((lines.length + 1) * lineHeight)),
+    };
+    region.w = Math.min(region.w, mask.width - region.x);
+    region.h = Math.min(region.h, mask.height - region.y);
+    if (region.w < 2 || region.h < 2) {
+        return fallbackClusterPoints(centerX, viewportH * 0.3, viewportW, viewportH, count);
+    }
+    const ctx = mask.getContext('2d');
+    const image = ctx.getImageData(region.x, region.y, region.w, region.h);
+    const points = sampleInkData(image.data, region.w, region.h, count);
+    if (!points) {
+        return fallbackClusterPoints(centerX, viewportH * 0.3, viewportW, viewportH, count);
+    }
+    return points.map((p) => ({ x: region.x + p.x, y: region.y + p.y }));
+}
+
+function buildHeadingFxPoints(section, viewportW, viewportH, count) {
+    const info = getHeadingInfo(section);
+    if (!info) return buildFallbackHeadingPoints(null, viewportW, viewportH, count);
+    const { cs, rect, fontSize } = info;
+    const offsetY = ancestorTranslateY(info.el, section);
+    const fullText = transformHeadingText(info.raw, cs.textTransform);
+    let lines = null;
+
+    if (info.span) {
+        const domLines = extractDomLineRects(info.span, info.raw, fontSize);
+        if (domLines && domLines.length) {
+            lines = domLines.map((line) => {
+                const width = Math.max(1, line.right - line.left);
+                let x = line.left;
+                if (info.align === 'center') x = (line.left + line.right) / 2;
+                else if (info.align === 'right') x = line.right;
+                return {
+                    text: transformHeadingText(line.text, cs.textTransform),
+                    x,
+                    y: line.cy - offsetY,
+                    align: info.align,
+                    width,
+                };
+            });
+        }
+    }
+
+    if ((!lines || !lines.length) && !info.span) {
+        const width = Math.max(1, rect.width);
+        let x = rect.left;
+        if (info.align === 'center') x = rect.left + rect.width / 2;
+        else if (info.align === 'right') x = rect.right;
+        lines = [
+            {
+                text: fullText,
+                x,
+                y: rect.top + rect.height / 2 - offsetY,
+                align: info.align,
+                width,
+            },
+        ];
+    }
+
+    if (!lines || !lines.length) {
+        const measure = document.createElement('canvas').getContext('2d');
+        if (measure) {
+            measure.font = info.font;
+            if ('letterSpacing' in measure) {
+                measure.letterSpacing = info.letterSpacing && info.letterSpacing !== 'normal' ? info.letterSpacing : '0px';
+            }
+            const maxWidth = Math.max(80, rect.width - (info.align === 'left' ? fontSize * 0.55 : 0));
+            const wrapped = wrapTextLines(measure, fullText, maxWidth);
+            const lineHeight = parseFloat(cs.lineHeight);
+            const stepY = Number.isFinite(lineHeight) && lineHeight > 0 ? lineHeight : fontSize * 1.1;
+            let x = rect.left;
+            if (info.align === 'center') x = rect.left + rect.width / 2;
+            else if (info.align === 'right') x = rect.right;
+            const firstCenter = rect.top + Math.min(rect.height, stepY) / 2 - offsetY;
+            lines = wrapped.map((text, i) => ({
+                text,
+                x,
+                y: firstCenter + i * stepY,
+                align: info.align,
+                width: measure.measureText(text).width,
+            }));
+        }
+    }
+
+    if (!lines || !lines.length) return buildFallbackHeadingPoints(info, viewportW, viewportH, count);
+
+    const pad = Math.max(5, fontSize * 0.3);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const line of lines) {
+        const width = line.width || 1;
+        const left = line.align === 'center' ? line.x - width / 2 : line.align === 'right' ? line.x - width : line.x;
+        minX = Math.min(minX, left - pad);
+        maxX = Math.max(maxX, left + width + pad);
+        minY = Math.min(minY, line.y - fontSize * 0.7 - pad * 0.5);
+        maxY = Math.max(maxY, line.y + fontSize * 0.7 + pad * 0.5);
+    }
+    const region = {
+        x: Math.max(0, Math.floor(minX)),
+        y: Math.max(0, Math.floor(minY)),
+        w: 0,
+        h: 0,
+    };
+    region.w = Math.min(Math.ceil(maxX), viewportW) - region.x;
+    region.h = Math.min(Math.ceil(maxY), viewportH) - region.y;
+    if (region.w < 4 || region.h < 4) return buildFallbackHeadingPoints(info, viewportW, viewportH, count);
+
+    const mask = drawLinesMask(lines, viewportW, viewportH, info.font, info.letterSpacing);
+    if (!mask) return buildFallbackHeadingPoints(info, viewportW, viewportH, count);
+    const ctx = mask.getContext('2d');
+    const image = ctx.getImageData(region.x, region.y, region.w, region.h);
+    const points = sampleInkData(image.data, region.w, region.h, count);
+    if (!points || inkCountAtStep(image.data, region.w, region.h, 1, 48) < Math.min(80, count * 0.45)) {
+        return buildFallbackHeadingPoints(info, viewportW, viewportH, count);
+    }
+    return points.map((p) => ({ x: region.x + p.x, y: region.y + p.y }));
+}
+
+function createFxOverlay() {
+    if (!document.body) return null;
+    const canvas = document.createElement('canvas');
+    canvas.id = 'matrix-fx';
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:none;pointer-events:none;z-index:4;';
+    document.body.appendChild(canvas);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+        canvas.remove();
+        return null;
+    }
+    return { canvas, ctx, dpr: 1, cssW: 1, cssH: 1, active: false, state: null };
+}
+
+function resizeFxOverlay(fx) {
+    if (!fx) return;
+    const width = Math.max(1, window.innerWidth);
+    const height = Math.max(1, window.innerHeight);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    fx.cssW = width;
+    fx.cssH = height;
+    fx.dpr = dpr;
+    const pixelW = Math.max(1, Math.round(width * dpr));
+    const pixelH = Math.max(1, Math.round(height * dpr));
+    if (fx.canvas.width !== pixelW) fx.canvas.width = pixelW;
+    if (fx.canvas.height !== pixelH) fx.canvas.height = pixelH;
+    fx.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (!fx.active) {
+        fx.ctx.clearRect(0, 0, fx.canvas.width, fx.canvas.height);
+        fx.canvas.style.display = 'none';
+    }
+}
+
+function clearFxOverlay(fx) {
+    if (!fx) return;
+    fx.active = false;
+    fx.state = null;
+    fx.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    fx.ctx.globalCompositeOperation = 'source-over';
+    fx.ctx.globalAlpha = 1;
+    fx.ctx.clearRect(0, 0, fx.canvas.width, fx.canvas.height);
+    fx.canvas.style.display = 'none';
+}
+
+function showFxOverlay(fx) {
+    if (!fx) return;
+    fx.active = true;
+    fx.canvas.style.display = 'block';
+}
+
+function startWordDiveFx(fx, word) {
+    if (!fx) return;
+    clearFxOverlay(fx);
+    const width = fx.cssW;
+    const height = fx.cssH;
+    let wordFx = buildWordFxPoints(word, width, height, FX_PARTICLES);
+    if (!wordFx) {
+        wordFx = {
+            points: fallbackClusterPoints(width * 0.5, height * 0.46, width, height, FX_PARTICLES),
+            center: { x: width * 0.5, y: height * 0.46 },
+            size: 48,
+        };
+    }
+    const seed = ((Date.now() & 0xfffff) ^ Math.imul(wordFx.points.length, 2654435761)) >>> 0;
+    const rand = mulberry32(seed);
+    const particles = wordFx.points.map((point) => ({
+        wx: point.x,
+        wy: point.y,
+        sx: point.x + (rand() * 2 - 1) * 10,
+        sy: point.y - (70 + rand() * Math.max(170, height * 0.45)),
+        delay: rand(),
+        scatterAngle: rand() * Math.PI * 2,
+        scatterDist: 0.45 + rand() * 1.05,
+        swirl: rand(),
+        mix: rand(),
+        size: 0.78 + rand() * 0.5,
+        dissolve: rand(),
+    }));
+    fx.state = {
+        word,
+        center: wordFx.center,
+        particles,
+        headingPoints: null,
+    };
+}
+
+function attachHeadingFx(fx, section) {
+    if (!fx || !fx.active || !fx.state) return;
+    fx.state.headingPoints = buildHeadingFxPoints(section, fx.cssW, fx.cssH, FX_PARTICLES);
+}
+
+function wordScatterPosition(particle, center, minDim, d) {
+    const punch = easeInCubic(d);
+    const zoom = 1.16 + punch * 1.8;
+    const dx = particle.wx - center.x;
+    const dy = particle.wy - center.y;
+    const radial = Math.atan2(dy, dx);
+    const scatter = (0.22 + particle.scatterDist * 0.55) * minDim * 0.55 * easeOutCubic(d);
+    return {
+        x: center.x + dx * zoom + Math.cos(particle.scatterAngle + radial * 0.35) * scatter,
+        y: center.y + dy * zoom + Math.sin(particle.scatterAngle + radial * 0.35) * scatter,
+    };
+}
+
+function drawWordDiveFx(fx, progress) {
+    if (!fx || !fx.active || !fx.state) return;
+    if (progress >= 1) {
+        clearFxOverlay(fx);
+        return;
+    }
+    const state = fx.state;
+    const width = fx.cssW;
+    const height = fx.cssH;
+    const ctx = fx.ctx;
+    ctx.setTransform(fx.dpr, 0, 0, fx.dpr, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, width, height);
+
+    const T_ASSEMBLE = 0.24;
+    const T_DIVE = 0.4;
+    const T_SHATTER = 0.58;
+    const T_FORM = 0.86;
+    const center = state.center;
+    const heading = state.headingPoints;
+    const minDim = Math.min(width, height);
+    const wordDot = clamp((minDim / 420) * 2.4, 2.1, 4.3);
+    const headingDot = Math.max(1.8, wordDot * 0.72);
+    const particles = state.particles;
+
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        let x;
+        let y;
+        let size;
+        let alpha;
+        let mix;
+        let trail = 0;
+
+        if (progress <= T_DIVE) {
+            const ramp = Math.max(0.01, T_ASSEMBLE - p.delay * 0.08);
+            const local = clamp((progress - p.delay * 0.08) / ramp, 0, 1);
+            const assembled = easeOutCubic(local);
+            const zoom =
+                progress > T_ASSEMBLE
+                    ? 1 + ((progress - T_ASSEMBLE) / (T_DIVE - T_ASSEMBLE)) * 0.16
+                    : 1;
+            const wx = center.x + (p.wx - center.x) * zoom;
+            const wy = center.y + (p.wy - center.y) * zoom;
+            x = p.sx + (wx - p.sx) * assembled;
+            y = p.sy + (wy - p.sy) * assembled;
+            trail = local < 1 ? (1 - local) * 16 + 3 : 0;
+            size = wordDot * p.size * (1 + (zoom - 1) * 0.6);
+            alpha = smooth01(clamp(progress / 0.04, 0, 1)) * (0.82 + p.mix * 0.18);
+            mix = 0.32 + p.mix * 0.42;
+        } else if (progress <= T_SHATTER) {
+            const d = clamp((progress - T_DIVE) / (T_SHATTER - T_DIVE), 0, 1);
+            const point = wordScatterPosition(p, center, minDim, d);
+            x = point.x;
+            y = point.y;
+            size = wordDot * p.size * (1 + 0.9 * easeInCubic(d)) * (1 - 0.3 * d);
+            alpha = 1 - 0.22 * d;
+            mix = 0.62 + p.mix * 0.35;
+        } else if (progress <= T_FORM) {
+            const scatter = wordScatterPosition(p, center, minDim, 1);
+            const frame = clamp((progress - T_SHATTER) / (T_FORM - T_SHATTER), 0, 1);
+            const local = clamp((frame - p.delay * 0.22) / (1 - p.delay * 0.22), 0, 1);
+            const eased = easeInOutCubic(local);
+            const target = heading ? heading[i % heading.length] : {
+                x: width * 0.5 + (p.mix - 0.5) * width * 0.34,
+                y: height * 0.3 + (p.scatterDist - 0.95) * height * 0.12,
+            };
+            const arc = Math.sin(Math.PI * local) * (0.06 + p.swirl * 0.14) * minDim * 0.5;
+            const angle = p.swirl * Math.PI * 2 + local * 2.4;
+            x = scatter.x + (target.x - scatter.x) * eased + Math.cos(angle) * arc;
+            y = scatter.y + (target.y - scatter.y) * eased + Math.sin(angle) * arc;
+            size = wordDot * p.size * 0.9 * (1 - eased) + headingDot * p.size * eased;
+            alpha = 0.8 + eased * 0.2;
+            mix = 0.62 + 0.34 * eased + p.mix * 0.08;
+        } else {
+            const target = heading ? heading[i % heading.length] : {
+                x: width * 0.5 + (p.mix - 0.5) * width * 0.34,
+                y: height * 0.3 + (p.scatterDist - 0.95) * height * 0.12,
+            };
+            const dissolveStart = T_FORM + p.dissolve * (1 - T_FORM) * 0.5;
+            const local = clamp((progress - dissolveStart) / (1 - dissolveStart), 0, 1);
+            const eased = smooth01(local);
+            const angle = p.scatterAngle;
+            x = target.x + Math.cos(angle) * eased * (8 + p.swirl * 22);
+            y = target.y + Math.sin(angle) * eased * (8 + p.swirl * 22) - eased * 14;
+            size = headingDot * p.size * (1 - eased * 0.65);
+            alpha = 1 - eased;
+            mix = 0.96;
+            if (alpha <= 0.002) continue;
+        }
+
+        const tone = clamp(mix, 0, 1);
+        const r = Math.round(42 + (205 - 42) * tone);
+        const g = Math.round(188 + (255 - 188) * tone);
+        const b = Math.round(137 + (184 - 137) * tone);
+        const a = clamp(alpha, 0, 1);
+
+        if (trail > 0) {
+            ctx.globalAlpha = a * 0.26;
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            ctx.fillRect(x - size * 0.35, y - trail, size * 0.7, trail);
+        }
+        ctx.globalAlpha = a * 0.16;
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        const halo = size * 2.7;
+        ctx.fillRect(x - halo / 2, y - halo / 2, halo, halo);
+        ctx.globalAlpha = a * 0.62;
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        const body = size * 1.55;
+        ctx.fillRect(x - body / 2, y - body / 2, body, body);
+        ctx.globalAlpha = a;
+        ctx.fillStyle = tone > 0.55 ? 'rgb(225,255,210)' : 'rgb(180,245,195)';
+        ctx.fillRect(x - size / 2, y - size / 2, size, size);
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
 }
 
 function fallbackNoWebgl() {
     diveState.onTarget = null;
+    diveState.onEnter = null;
     docEl.classList.add('no-webgl');
 }
 
@@ -1116,35 +1595,8 @@ function mountMatrix(THREE, canvas) {
     mesh.frustumCulled = false;
     scene.add(mesh);
 
-    const wordAtlas = prefersReducedMotion ? null : buildWordAtlas(THREE);
-    let portalMesh = null;
-    let portalMaterial = null;
-    if (wordAtlas) {
-        portalMaterial = new THREE.ShaderMaterial({
-            uniforms: {
-                uCameraZ: { value: 0 },
-                uPortalAlpha: { value: 0 },
-                uPortalScale: { value: portalScaleFor(camera.aspect) },
-                uBoost: { value: 0 },
-                uGlyphAtlas: { value: wordAtlas.texture },
-                uAccent: { value: new THREE.Vector3(42 / 255, 188 / 255, 137 / 255) },
-                uBright: { value: new THREE.Vector3(205 / 255, 1.0, 184 / 255) },
-            },
-            vertexShader: PORTAL_VERTEX_SHADER,
-            fragmentShader: PORTAL_FRAGMENT_SHADER,
-            transparent: true,
-            depthTest: false,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending,
-            side: THREE.DoubleSide,
-        });
-        const portalGeometry = buildPortalGeometry(THREE, wordAtlas, diveState.total);
-        portalMesh = new THREE.Mesh(portalGeometry, portalMaterial);
-        portalMesh.frustumCulled = false;
-        portalMesh.renderOrder = 3;
-        portalMesh.visible = false;
-        scene.add(portalMesh);
-    }
+    const fx = prefersReducedMotion ? null : createFxOverlay();
+    if (fx) resizeFxOverlay(fx);
 
     const densityFor = (value) => BASE_DENSITY + (1 - BASE_DENSITY) * smooth01(clamp(value / 0.42, 0, 1));
 
@@ -1154,7 +1606,7 @@ function mountMatrix(THREE, canvas) {
     let toDive = targetDive;
     let flyStart = 0;
     let flying = false;
-    let portalAlpha = 0;
+    let lastFxWord = '';
     let boost = 0;
     let boostTarget = 0;
     let rainTime = 0;
@@ -1162,6 +1614,13 @@ function mountMatrix(THREE, canvas) {
     let rafId = 0;
     let running = false;
     let resizeRaf = 0;
+
+    function pickSectionWord(index) {
+        const pool = SECTION_WORDS[index % SECTION_WORDS.length] || SECTION_WORDS[0];
+        const choices = pool.length > 1 && lastFxWord ? pool.filter((word) => word !== lastFxWord) : pool;
+        const usable = choices.length ? choices : pool;
+        return usable[Math.floor(Math.random() * usable.length)];
+    }
 
     diveState.onTarget = (value, direction) => {
         const next = clamp(value, 0, 1);
@@ -1172,7 +1631,6 @@ function mountMatrix(THREE, canvas) {
             fromDive = next;
             toDive = next;
             flying = false;
-            portalAlpha = 0;
             renderStatic();
             return;
         }
@@ -1181,24 +1639,35 @@ function mountMatrix(THREE, canvas) {
             fromDive = next;
             toDive = next;
             flying = false;
-            portalAlpha = 0;
+            clearFxOverlay(fx);
             return;
         }
         fromDive = dive;
         toDive = next;
         flyStart = performance.now();
         flying = true;
+        if (fx) {
+            const word = pickSectionWord(diveState.targetIndex);
+            lastFxWord = word;
+            startWordDiveFx(fx, word);
+            showFxOverlay(fx);
+        }
+    };
+
+    diveState.onEnter = (index, section) => {
+        if (prefersReducedMotion || !fx) return;
+        if (!flying || diveState.targetIndex !== index) return;
+        attachHeadingFx(fx, section);
     };
 
     function renderStatic() {
-        portalAlpha = 0;
+        clearFxOverlay(fx);
         camera.position.z = -dive * TRAVEL;
         camera.updateMatrixWorld();
         uniforms.uTime.value = 0;
         uniforms.uCameraZ.value = camera.position.z;
         uniforms.uDensity.value = densityFor(dive);
         uniforms.uBoost.value = 0;
-        if (portalMesh) portalMesh.visible = false;
         updateDive(dive);
         renderer.render(scene, camera);
     }
@@ -1211,22 +1680,18 @@ function mountMatrix(THREE, canvas) {
         last = now;
 
         if (flying) {
-            const t = clamp((now - flyStart) / PORTAL_FLIGHT_MS, 0, 1);
-            // smootherstep: the camera passes the word wall at the midpoint
+            const t = clamp((now - flyStart) / DIVE_FLIGHT_MS, 0, 1);
             const eased = t * t * t * (t * (t * 6 - 15) + 10);
             dive = fromDive + (toDive - fromDive) * eased;
-            const fadeIn = Math.min(1, t / 0.08);
-            const fadeOut = 1 - smooth01(clamp((t - 0.82) / 0.18, 0, 1));
-            portalAlpha = fadeIn * fadeOut;
+            if (fx && t < 1) drawWordDiveFx(fx, t);
             if (t >= 1) {
                 dive = toDive;
                 targetDive = toDive;
                 flying = false;
-                portalAlpha = 0;
+                clearFxOverlay(fx);
             }
         } else {
             dive = targetDive;
-            portalAlpha = 0;
         }
 
         boostTarget *= Math.exp(-dt * 4);
@@ -1239,12 +1704,6 @@ function mountMatrix(THREE, canvas) {
         uniforms.uCameraZ.value = camera.position.z;
         uniforms.uDensity.value = densityFor(dive);
         uniforms.uBoost.value = boost;
-        if (portalMaterial && portalMesh) {
-            portalMaterial.uniforms.uCameraZ.value = camera.position.z;
-            portalMaterial.uniforms.uPortalAlpha.value = portalAlpha;
-            portalMaterial.uniforms.uBoost.value = boost;
-            portalMesh.visible = portalAlpha > 0.001;
-        }
         updateDive(dive);
         renderer.render(scene, camera);
     }
@@ -1270,7 +1729,7 @@ function mountMatrix(THREE, canvas) {
         fromDive = targetDive;
         toDive = targetDive;
         flying = false;
-        portalAlpha = 0;
+        clearFxOverlay(fx);
         return targetDive;
     }
 
@@ -1281,9 +1740,7 @@ function mountMatrix(THREE, canvas) {
         renderer.setSize(width, height, false);
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
-        if (portalMaterial) {
-            portalMaterial.uniforms.uPortalScale.value = portalScaleFor(camera.aspect);
-        }
+        resizeFxOverlay(fx);
 
         if (prefersReducedMotion) {
             dive = resetDiveToTarget();
@@ -1317,6 +1774,7 @@ function mountMatrix(THREE, canvas) {
         (event) => {
             event.preventDefault();
             stopLoop();
+            clearFxOverlay(fx);
             fallbackNoWebgl();
             window.removeEventListener('resize', onResize);
             document.removeEventListener('visibilitychange', onVisibility);
