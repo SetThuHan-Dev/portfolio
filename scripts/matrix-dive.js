@@ -25,6 +25,7 @@ function updateDive(dive) {
 
 const diveState = {
     target: 0,
+    total: 7,
     onTarget: null,
 };
 
@@ -138,6 +139,7 @@ function initDeck() {
     if (!hero || !sections.length) return;
 
     const total = sections.length;
+    diveState.total = total;
     const nav = document.querySelector('.site-nav');
     const navHeight = () => (nav ? nav.offsetHeight : 64);
     try {
@@ -725,6 +727,111 @@ void main() {
 }
 `;
 
+/* Word portals: each section has a station of tiled glyph-walls suspended in
+   the tunnel. Stepping flies the camera through that station's words, where
+   the glyphs scatter outward as they pass the lens. */
+
+const PORTAL_WORDS = [
+    ['SET THU HAN', 'UNITY', 'GAME ENGINEER', 'PLAYSTATION 5', 'WEBGL', 'SHADERS', 'MULTIPLAYER', '60 FPS'],
+    ['PROJECTS', 'PROTOTYPES', 'MEGA CAT', 'DKMADS', 'MYANMAR51', 'GAME JAMS', 'PS5', 'MOBILE'],
+    ['SHADERS', 'TECHNICAL ART', 'URP / HDRP', 'RENDER FEATURES', 'ARCHITECTURE', 'R&D', 'SRP', 'UNITY'],
+    ['EXPERIENCE', 'WORK', 'CONSOLE', 'MOBILE', 'WEBGL', 'MULTIPLAYER', 'STUDIO', 'SHIPPED'],
+    ['SKILLS', 'TECHNICAL', 'PROGRAMMING', 'GRAPHICS', 'OPTIMIZATION', 'UNITY', 'C#', 'TOOLCHAINS'],
+    ['EDUCATION', 'CERTIFICATIONS', 'MECHATRONICS', 'ROBOTICS', 'AUTOMATION', 'B.ENG', '2013 - 2019', 'ENGINEERING'],
+    ["LET'S BUILD", 'GREAT GAMES', 'CONTACT', 'AVAILABLE', 'GAME ENGINEERING', 'TECHNICAL ART', 'EMAIL', 'HELLO'],
+];
+
+const PORTAL_SLOTS = [
+    { x: -0.35, y: 0.35, z: 0.45, angle: -0.05, tilt: 0.08, size: 0.5, alpha: 0.92, mix: 0.85 },
+    { x: 1.3, y: 1.05, z: -0.5, angle: 0.08, tilt: -0.1, size: 0.4, alpha: 0.76, mix: 0.45 },
+    { x: 1.5, y: -0.9, z: 0.65, angle: -0.07, tilt: 0.06, size: 0.4, alpha: 0.72, mix: 0.55 },
+    { x: -1.75, y: 1.2, z: -0.85, angle: 0.1, tilt: 0.05, size: 0.36, alpha: 0.62, mix: 0.3 },
+    { x: -1.85, y: -1.05, z: -0.15, angle: 0.06, tilt: -0.08, size: 0.38, alpha: 0.66, mix: 0.4 },
+    { x: 0.35, y: 1.5, z: 0.9, angle: -0.04, tilt: 0.04, size: 0.34, alpha: 0.6, mix: 0.25 },
+    { x: 0.15, y: -1.5, z: -1.1, angle: 0.03, tilt: -0.04, size: 0.34, alpha: 0.6, mix: 0.2 },
+    { x: -0.1, y: -0.1, z: -1.3, angle: 0.0, tilt: 0.03, size: 0.38, alpha: 0.62, mix: 0.9 },
+];
+
+const PORTAL_ATLAS_SIZE = 1024;
+const PORTAL_ATLAS_COLS = 8;
+const PORTAL_ATLAS_CELL = PORTAL_ATLAS_SIZE / PORTAL_ATLAS_COLS;
+const PORTAL_FONT = '700 104px "Fira Code", monospace';
+const PORTAL_FLIGHT_MS = 460;
+
+const portalScaleFor = (aspect) => clamp(aspect / 1.4, 0.34, 1.0);
+
+const PORTAL_VERTEX_SHADER = /* glsl */ `
+uniform float uCameraZ;
+uniform float uPortalAlpha;
+uniform float uPortalScale;
+uniform float uBoost;
+
+attribute vec3 aCenter;
+attribute vec4 aUvRect;
+attribute vec4 aGlyph; // size, roll, alpha, accent->bright mix
+attribute float aSeed;
+
+varying vec2 vUv;
+varying float vAlpha;
+varying float vMix;
+
+void main() {
+    // Distance in front of the camera; the camera looks down -Z.
+    float d = uCameraZ - aCenter.z;
+
+    float nearFade = smoothstep(0.15, 0.55, d);
+    float farFade = 1.0 - smoothstep(3.4, 4.5, d);
+    float vis = nearFade * farFade * uPortalAlpha;
+    float close = 1.0 - smoothstep(0.35, 2.4, d);
+    float burst = close * close;
+
+    // Push glyphs out from the tunnel axis and scatter them as we fly through.
+    vec2 radial = aCenter.xy * uPortalScale;
+    float rl = length(radial);
+    vec2 dir = rl > 0.001 ? radial / rl : vec2(0.0, 1.0);
+    float ang = aSeed * 6.2831853;
+    dir = normalize(dir + 0.45 * vec2(cos(ang), sin(ang)));
+
+    vec2 center = radial + dir * burst * (1.1 + aSeed * 1.4) * uPortalScale;
+    float roll = aGlyph.y + burst * (aSeed - 0.5) * 2.4;
+    float size = aGlyph.x * uPortalScale * (1.0 + burst * 0.25);
+
+    vec2 corner = position.xy * size;
+    float cr = cos(roll);
+    float sr = sin(roll);
+    vec2 rc = vec2(corner.x * cr - corner.y * sr, corner.x * sr + corner.y * cr);
+
+    vec3 viewPos = vec3(center + rc, d * -1.0);
+    gl_Position = projectionMatrix * vec4(viewPos, 1.0);
+
+    vUv = aUvRect.xy + uv * aUvRect.zw;
+    vAlpha = vis * min(1.0, aGlyph.z * (0.95 + burst * 0.6 + uBoost * 0.35));
+    vMix = clamp(aGlyph.w + burst * 0.6, 0.0, 1.0);
+
+    if (vis <= 0.001) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        vAlpha = 0.0;
+    }
+}
+`;
+
+const PORTAL_FRAGMENT_SHADER = /* glsl */ `
+uniform sampler2D uGlyphAtlas;
+uniform vec3 uAccent;
+uniform vec3 uBright;
+
+varying vec2 vUv;
+varying float vAlpha;
+varying float vMix;
+
+void main() {
+    float mask = texture2D(uGlyphAtlas, vUv).a;
+    if (mask < 0.02 || vAlpha < 0.004) discard;
+    vec3 col = mix(uAccent, uBright, clamp(vMix, 0.0, 1.0)) * 1.18;
+    gl_FragColor = vec4(col, mask * vAlpha);
+}
+`;
+
 function mulberry32(seed) {
     let a = seed >>> 0;
     return function next() {
@@ -837,6 +944,106 @@ function buildRainGeometry(THREE) {
     return geometry;
 }
 
+function buildWordAtlas(THREE) {
+    const chars = [];
+    PORTAL_WORDS.forEach((station) => {
+        station.forEach((word) => {
+            Array.from(word).forEach((ch) => {
+                if (ch !== ' ' && chars.indexOf(ch) === -1) chars.push(ch);
+            });
+        });
+    });
+    if (chars.length > PORTAL_ATLAS_COLS * PORTAL_ATLAS_COLS) return null;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = PORTAL_ATLAS_SIZE;
+    canvas.height = PORTAL_ATLAS_SIZE;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, PORTAL_ATLAS_SIZE, PORTAL_ATLAS_SIZE);
+    ctx.font = PORTAL_FONT;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = 'rgba(255, 255, 255, 0.55)';
+    ctx.shadowBlur = 8;
+
+    const uv = Object.create(null);
+    chars.forEach((ch, index) => {
+        const col = index % PORTAL_ATLAS_COLS;
+        const row = Math.floor(index / PORTAL_ATLAS_COLS);
+        const cx = col * PORTAL_ATLAS_CELL + PORTAL_ATLAS_CELL / 2;
+        const cy = row * PORTAL_ATLAS_CELL + PORTAL_ATLAS_CELL / 2 + 2;
+        ctx.fillText(ch, cx, cy);
+        uv[ch] = [
+            col / PORTAL_ATLAS_COLS,
+            1 - (row + 1) / PORTAL_ATLAS_COLS,
+            1 / PORTAL_ATLAS_COLS,
+            1 / PORTAL_ATLAS_COLS,
+        ];
+    });
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.generateMipmaps = false;
+    texture.wrapS = THREE.ClampToEdgeWrapping;
+    texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.needsUpdate = true;
+
+    return { texture, uv };
+}
+
+function buildPortalGeometry(THREE, atlas, total) {
+    const rand = mulberry32(0x5ec710a);
+    const step = total > 1 ? TRAVEL / (total - 1) : TRAVEL;
+    const centers = [];
+    const uvRects = [];
+    const glyphs = [];
+    const seeds = [];
+
+    for (let i = 0; i < total; i++) {
+        const words = PORTAL_WORDS[i % PORTAL_WORDS.length];
+        // wall of section i sits midway between the settled cameras of i-1 and i
+        const wallZ = -(i - 0.5) * step;
+        words.forEach((word, wi) => {
+            const slot = PORTAL_SLOTS[wi % PORTAL_SLOTS.length];
+            const chars = Array.from(word);
+            const n = chars.length;
+            const size = Math.min(slot.size, 4.2 / (n * 0.5 + 0.5));
+            const spacing = size * 0.5;
+            const ca = Math.cos(slot.angle);
+            const sa = Math.sin(slot.angle);
+            for (let j = 0; j < n; j++) {
+                const uv = atlas.uv[chars[j]];
+                if (!uv) continue;
+                const lx = (j - (n - 1) / 2) * spacing;
+                centers.push(
+                    slot.x + lx * ca,
+                    slot.y + lx * sa,
+                    wallZ + slot.z + lx * slot.tilt
+                );
+                uvRects.push(uv[0], uv[1], uv[2], uv[3]);
+                glyphs.push(size, slot.angle, slot.alpha * (0.86 + rand() * 0.14), slot.mix);
+                seeds.push(rand());
+            }
+        });
+    }
+
+    const plane = new THREE.PlaneGeometry(1, 1);
+    const geometry = new THREE.InstancedBufferGeometry();
+    geometry.index = plane.index;
+    geometry.setAttribute('position', plane.getAttribute('position'));
+    geometry.setAttribute('uv', plane.getAttribute('uv'));
+    geometry.setAttribute('aCenter', new THREE.InstancedBufferAttribute(new Float32Array(centers), 3));
+    geometry.setAttribute('aUvRect', new THREE.InstancedBufferAttribute(new Float32Array(uvRects), 4));
+    geometry.setAttribute('aGlyph', new THREE.InstancedBufferAttribute(new Float32Array(glyphs), 4));
+    geometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(seeds), 1));
+    geometry.instanceCount = seeds.length;
+
+    return geometry;
+}
+
 function fallbackNoWebgl() {
     diveState.onTarget = null;
     docEl.classList.add('no-webgl');
@@ -909,10 +1116,45 @@ function mountMatrix(THREE, canvas) {
     mesh.frustumCulled = false;
     scene.add(mesh);
 
+    const wordAtlas = prefersReducedMotion ? null : buildWordAtlas(THREE);
+    let portalMesh = null;
+    let portalMaterial = null;
+    if (wordAtlas) {
+        portalMaterial = new THREE.ShaderMaterial({
+            uniforms: {
+                uCameraZ: { value: 0 },
+                uPortalAlpha: { value: 0 },
+                uPortalScale: { value: portalScaleFor(camera.aspect) },
+                uBoost: { value: 0 },
+                uGlyphAtlas: { value: wordAtlas.texture },
+                uAccent: { value: new THREE.Vector3(42 / 255, 188 / 255, 137 / 255) },
+                uBright: { value: new THREE.Vector3(205 / 255, 1.0, 184 / 255) },
+            },
+            vertexShader: PORTAL_VERTEX_SHADER,
+            fragmentShader: PORTAL_FRAGMENT_SHADER,
+            transparent: true,
+            depthTest: false,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+            side: THREE.DoubleSide,
+        });
+        const portalGeometry = buildPortalGeometry(THREE, wordAtlas, diveState.total);
+        portalMesh = new THREE.Mesh(portalGeometry, portalMaterial);
+        portalMesh.frustumCulled = false;
+        portalMesh.renderOrder = 3;
+        portalMesh.visible = false;
+        scene.add(portalMesh);
+    }
+
     const densityFor = (value) => BASE_DENSITY + (1 - BASE_DENSITY) * smooth01(clamp(value / 0.42, 0, 1));
 
     let targetDive = clamp(diveState.target, 0, 1);
     let dive = targetDive;
+    let fromDive = targetDive;
+    let toDive = targetDive;
+    let flyStart = 0;
+    let flying = false;
+    let portalAlpha = 0;
     let boost = 0;
     let boostTarget = 0;
     let rainTime = 0;
@@ -922,21 +1164,41 @@ function mountMatrix(THREE, canvas) {
     let resizeRaf = 0;
 
     diveState.onTarget = (value, direction) => {
-        targetDive = clamp(value, 0, 1);
+        const next = clamp(value, 0, 1);
+        targetDive = next;
         if (direction) boostTarget = Math.max(boostTarget, 0.85);
         if (prefersReducedMotion) {
-            dive = targetDive;
+            dive = next;
+            fromDive = next;
+            toDive = next;
+            flying = false;
+            portalAlpha = 0;
             renderStatic();
+            return;
         }
+        if (Math.abs(next - dive) < 0.0001) {
+            dive = next;
+            fromDive = next;
+            toDive = next;
+            flying = false;
+            portalAlpha = 0;
+            return;
+        }
+        fromDive = dive;
+        toDive = next;
+        flyStart = performance.now();
+        flying = true;
     };
 
     function renderStatic() {
+        portalAlpha = 0;
         camera.position.z = -dive * TRAVEL;
         camera.updateMatrixWorld();
         uniforms.uTime.value = 0;
         uniforms.uCameraZ.value = camera.position.z;
         uniforms.uDensity.value = densityFor(dive);
         uniforms.uBoost.value = 0;
+        if (portalMesh) portalMesh.visible = false;
         updateDive(dive);
         renderer.render(scene, camera);
     }
@@ -948,7 +1210,25 @@ function mountMatrix(THREE, canvas) {
         const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
         last = now;
 
-        dive += (targetDive - dive) * (1 - Math.exp(-dt * 5));
+        if (flying) {
+            const t = clamp((now - flyStart) / PORTAL_FLIGHT_MS, 0, 1);
+            // smootherstep: the camera passes the word wall at the midpoint
+            const eased = t * t * t * (t * (t * 6 - 15) + 10);
+            dive = fromDive + (toDive - fromDive) * eased;
+            const fadeIn = Math.min(1, t / 0.08);
+            const fadeOut = 1 - smooth01(clamp((t - 0.82) / 0.18, 0, 1));
+            portalAlpha = fadeIn * fadeOut;
+            if (t >= 1) {
+                dive = toDive;
+                targetDive = toDive;
+                flying = false;
+                portalAlpha = 0;
+            }
+        } else {
+            dive = targetDive;
+            portalAlpha = 0;
+        }
+
         boostTarget *= Math.exp(-dt * 4);
         boost += (boostTarget - boost) * (1 - Math.exp(-dt * 8));
         rainTime += dt * (0.72 + 0.75 * dive + boost * 0.9);
@@ -959,6 +1239,12 @@ function mountMatrix(THREE, canvas) {
         uniforms.uCameraZ.value = camera.position.z;
         uniforms.uDensity.value = densityFor(dive);
         uniforms.uBoost.value = boost;
+        if (portalMaterial && portalMesh) {
+            portalMaterial.uniforms.uCameraZ.value = camera.position.z;
+            portalMaterial.uniforms.uPortalAlpha.value = portalAlpha;
+            portalMaterial.uniforms.uBoost.value = boost;
+            portalMesh.visible = portalAlpha > 0.001;
+        }
         updateDive(dive);
         renderer.render(scene, camera);
     }
@@ -980,6 +1266,11 @@ function mountMatrix(THREE, canvas) {
 
     function resetDiveToTarget() {
         targetDive = clamp(diveState.target, 0, 1);
+        dive = targetDive;
+        fromDive = targetDive;
+        toDive = targetDive;
+        flying = false;
+        portalAlpha = 0;
         return targetDive;
     }
 
@@ -990,6 +1281,9 @@ function mountMatrix(THREE, canvas) {
         renderer.setSize(width, height, false);
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
+        if (portalMaterial) {
+            portalMaterial.uniforms.uPortalScale.value = portalScaleFor(camera.aspect);
+        }
 
         if (prefersReducedMotion) {
             dive = resetDiveToTarget();
