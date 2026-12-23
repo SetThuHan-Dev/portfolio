@@ -1295,6 +1295,151 @@ function buildHeadingFxPoints(section, viewportW, viewportH, count) {
     return points.map((p) => ({ x: region.x + p.x, y: region.y + p.y }));
 }
 
+const FX_TOKEN_RE = /[\p{L}\p{N}]+(?:['’\-/&.+][\p{L}\p{N}]+)*#?/gu;
+const FX_SKIP_SELECTOR =
+    'script,style,noscript,template,svg,canvas,button,select,option,.filter-bar,.hero-actions,.hero-scroll-cue,.hero-socials,.project-category-badge,.studio-scope-badge';
+
+// Reverse transitions land on the real word nearest the dive focus in the
+// destination section. Prediction runs before the deck swap, so rects are
+// shifted to the destination scroll offset with in-flight transforms removed.
+function findNearestVisibleWord(section, viewportW, viewportH) {
+    if (!section) return null;
+    const maxScroll = Math.max(0, docEl.scrollHeight - window.innerHeight);
+    const targetScroll = clamp(section.offsetTop, 0, maxScroll);
+    const shiftY = targetScroll - window.scrollY;
+    const nav = document.querySelector('.site-nav');
+    const navHeight = nav ? nav.offsetHeight : 0;
+    const focusX = viewportW * 0.5;
+    const focusY = viewportH * 0.46;
+    const seenWords = new Set();
+    let best = null;
+    let bestDist = Infinity;
+
+    const consider = (text, r, cs) => {
+        if (!r || r.width < 6 || r.height < 6) return;
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        if (cx <= 4 || cx >= viewportW - 4 || cy <= navHeight || cy >= viewportH - 4) return;
+        const dist = Math.hypot(cx - focusX, cy - focusY);
+        if (dist >= bestDist) return;
+        bestDist = dist;
+        best = {
+            text,
+            rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+            fontStyle: cs.fontStyle || 'normal',
+            fontWeight: cs.fontWeight || '400',
+            fontSize: parseFloat(cs.fontSize) || 14,
+            fontFamily: cs.fontFamily || FX_WORD_FONT,
+            letterSpacing: cs.letterSpacing || 'normal',
+        };
+    };
+
+    const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+        const value = node.nodeValue;
+        if (!value || !value.trim()) continue;
+        const parent = node.parentElement;
+        if (!parent) continue;
+        if (parent.closest(FX_SKIP_SELECTOR)) continue;
+
+        const wordEl = parent.closest('word');
+        if (wordEl) {
+            if (seenWords.has(wordEl)) continue;
+            seenWords.add(wordEl);
+            const wordText = wordEl.textContent.replace(/\s+/g, ' ').trim();
+            if (!wordText) continue;
+            const cs = getComputedStyle(wordEl);
+            const rect = wordEl.getBoundingClientRect();
+            const offsetY = ancestorTranslateY(wordEl, section);
+            consider(
+                transformHeadingText(wordText, cs.textTransform),
+                { left: rect.left, top: rect.top - shiftY - offsetY, width: rect.width, height: rect.height },
+                cs
+            );
+            continue;
+        }
+
+        let hidden = false;
+        for (let el = parent; el && el !== section.parentElement; el = el.parentElement) {
+            const style = getComputedStyle(el);
+            if (style.display === 'none' || style.visibility === 'hidden') {
+                hidden = true;
+                break;
+            }
+        }
+        if (hidden) continue;
+
+        const span = parent.closest('.decode-text');
+        const source =
+            span && span.dataset.original && span.dataset.original.length === value.length
+                ? span.dataset.original
+                : value;
+        const cs = getComputedStyle(parent);
+        const offsetY = ancestorTranslateY(parent, section);
+        FX_TOKEN_RE.lastIndex = 0;
+        let match;
+        while ((match = FX_TOKEN_RE.exec(source))) {
+            const rawToken = match[0];
+            if (rawToken.length > 42) continue;
+            const range = document.createRange();
+            range.setStart(node, match.index);
+            range.setEnd(node, match.index + rawToken.length);
+            let rect = null;
+            try {
+                rect = range.getBoundingClientRect();
+            } catch (err) {
+                rect = null;
+            }
+            if (!rect) continue;
+            consider(
+                transformHeadingText(rawToken, cs.textTransform),
+                { left: rect.left, top: rect.top - shiftY - offsetY, width: rect.width, height: rect.height },
+                cs
+            );
+        }
+    }
+    return best;
+}
+
+function buildWordTargetFxPoints(target, viewportW, viewportH, count) {
+    if (!target || !target.rect) return null;
+    const rect = target.rect;
+    const fontSize = Math.max(8, target.fontSize || 14);
+    const pad = Math.max(4, Math.min(16, fontSize * 0.45));
+    const left = rect.left - pad;
+    const top = rect.top - pad;
+    const regionW = Math.max(8, Math.ceil(rect.width + pad * 2));
+    const regionH = Math.max(8, Math.ceil(rect.height + pad * 2));
+    if (left > viewportW || top > viewportH || left + regionW < 0 || top + regionH < 0) return null;
+    const scale = clamp(56 / fontSize, 2, 6);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(2, Math.ceil(regionW * scale));
+    canvas.height = Math.max(2, Math.ceil(regionH * scale));
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.scale(scale, scale);
+    ctx.font = `${target.fontStyle} ${target.fontWeight} ${fontSize}px ${target.fontFamily}`;
+    if ('letterSpacing' in ctx) {
+        ctx.letterSpacing = target.letterSpacing && target.letterSpacing !== 'normal' ? target.letterSpacing : '0px';
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(target.text, rect.left - left, rect.top - top + rect.height / 2);
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const desired = Math.round(clamp((rect.width * rect.height) / 28, 28, count));
+    if (inkCountAtStep(image.data, canvas.width, canvas.height, 1, 48) < Math.min(40, desired * 0.3)) {
+        return null;
+    }
+    const points = sampleInkData(image.data, canvas.width, canvas.height, desired);
+    if (!points) return null;
+    return {
+        points: points.map((p) => ({ x: left + p.x / scale, y: top + p.y / scale })),
+        rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+    };
+}
+
 function createFxOverlay() {
     if (!document.body) return null;
     const canvas = document.createElement('canvas');
@@ -1346,9 +1491,10 @@ function showFxOverlay(fx) {
     fx.canvas.style.display = 'block';
 }
 
-function startWordDiveFx(fx, word) {
+function startWordDiveFx(fx, word, options) {
     if (!fx) return;
     clearFxOverlay(fx);
+    const opts = options || {};
     const width = fx.cssW;
     const height = fx.cssH;
     let wordFx = buildWordFxPoints(word, width, height, FX_PARTICLES);
@@ -1373,13 +1519,71 @@ function startWordDiveFx(fx, word) {
         mix: rand(),
         size: 0.78 + rand() * 0.5,
         dissolve: rand(),
+        shard: 0.62 + rand() * 0.76,
     }));
+
+    // Nexus links: each piece stays tethered to its two nearest neighbors in
+    // the assembled word, forming the web that stretches during the shatter.
+    const links = [];
+    const seenLinks = new Set();
+    const addLink = (a, b) => {
+        const lo = a < b ? a : b;
+        const hi = a < b ? b : a;
+        const key = lo * 10000 + hi;
+        if (seenLinks.has(key)) return;
+        seenLinks.add(key);
+        links.push([lo, hi]);
+    };
+    for (let i = 0; i < particles.length; i++) {
+        const a = particles[i];
+        let first = -1;
+        let second = -1;
+        let firstD = Infinity;
+        let secondD = Infinity;
+        for (let j = 0; j < particles.length; j++) {
+            if (j === i) continue;
+            const b = particles[j];
+            const dx = a.wx - b.wx;
+            const dy = a.wy - b.wy;
+            const d = dx * dx + dy * dy;
+            if (d < firstD) {
+                secondD = firstD;
+                second = first;
+                firstD = d;
+                first = j;
+            } else if (d < secondD) {
+                secondD = d;
+                second = j;
+            }
+        }
+        if (first >= 0) addLink(i, first);
+        if (second >= 0) addLink(i, second);
+    }
+
     fx.state = {
         word,
         center: wordFx.center,
         particles,
+        links,
         headingPoints: null,
+        targetRect: null,
+        reverseTarget: opts.target || null,
+        buffers: null,
     };
+}
+
+function getFxBuffers(state) {
+    if (state.buffers) return state.buffers;
+    const n = state.particles.length;
+    state.buffers = {
+        px: new Float32Array(n),
+        py: new Float32Array(n),
+        pa: new Float32Array(n),
+        ps: new Float32Array(n),
+        pm: new Float32Array(n),
+        pt: new Float32Array(n),
+    };
+    return state.buffers;
 }
 
 function attachHeadingFx(fx, section) {
@@ -1424,17 +1628,30 @@ function drawWordDiveFx(fx, progress) {
     const minDim = Math.min(width, height);
     const wordDot = clamp((minDim / 420) * 2.4, 2.1, 4.3);
     const headingDot = Math.max(1.8, wordDot * 0.72);
+    const targetDotScale =
+        state.reverseTarget && state.targetRect ? clamp(state.targetRect.height / 64, 0.42, 1) : 1;
     const particles = state.particles;
+    const buffers = getFxBuffers(state);
+    const px = buffers.px;
+    const py = buffers.py;
+    const pa = buffers.pa;
+    const ps = buffers.ps;
+    const pm = buffers.pm;
+    const pt = buffers.pt;
+    const frameForm = clamp((progress - T_SHATTER) / (T_FORM - T_SHATTER), 0, 1);
+    const nexusPhase = progress > T_DIVE && progress <= T_FORM;
+    const shardPhase = progress > T_DIVE;
 
     ctx.globalCompositeOperation = 'lighter';
 
     for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        let x;
-        let y;
-        let size;
-        let alpha;
-        let mix;
+        pa[i] = 0;
+        let x = 0;
+        let y = 0;
+        let size = 0;
+        let alpha = 0;
+        let mix = 0;
         let trail = 0;
 
         if (progress <= T_DIVE) {
@@ -1463,59 +1680,175 @@ function drawWordDiveFx(fx, progress) {
             mix = 0.62 + p.mix * 0.35;
         } else if (progress <= T_FORM) {
             const scatter = wordScatterPosition(p, center, minDim, 1);
-            const frame = clamp((progress - T_SHATTER) / (T_FORM - T_SHATTER), 0, 1);
-            const local = clamp((frame - p.delay * 0.22) / (1 - p.delay * 0.22), 0, 1);
-            const eased = easeInOutCubic(local);
-            const target = heading ? heading[i % heading.length] : {
-                x: width * 0.5 + (p.mix - 0.5) * width * 0.34,
-                y: height * 0.3 + (p.scatterDist - 0.95) * height * 0.12,
-            };
-            const arc = Math.sin(Math.PI * local) * (0.06 + p.swirl * 0.14) * minDim * 0.5;
-            const angle = p.swirl * Math.PI * 2 + local * 2.4;
-            x = scatter.x + (target.x - scatter.x) * eased + Math.cos(angle) * arc;
-            y = scatter.y + (target.y - scatter.y) * eased + Math.sin(angle) * arc;
-            size = wordDot * p.size * 0.9 * (1 - eased) + headingDot * p.size * eased;
-            alpha = 0.8 + eased * 0.2;
-            mix = 0.62 + 0.34 * eased + p.mix * 0.08;
+            const hasTarget = !heading || i < heading.length;
+            if (!hasTarget) {
+                const drift = smooth01(frameForm);
+                x = scatter.x + Math.cos(p.scatterAngle) * drift * minDim * 0.09;
+                y = scatter.y + Math.sin(p.scatterAngle) * drift * minDim * 0.09;
+                size = wordDot * p.size * (1 - 0.45 * drift);
+                alpha = 0.8 * (1 - drift);
+                mix = 0.7;
+            } else {
+                const frame = frameForm;
+                const local = clamp((frame - p.delay * 0.22) / (1 - p.delay * 0.22), 0, 1);
+                const eased = easeInOutCubic(local);
+                const target = heading
+                    ? heading[i]
+                    : {
+                          x: width * 0.5 + (p.mix - 0.5) * width * 0.34,
+                          y: height * 0.3 + (p.scatterDist - 0.95) * height * 0.12,
+                      };
+                const arc = Math.sin(Math.PI * local) * (0.06 + p.swirl * 0.14) * minDim * 0.5;
+                const angle = p.swirl * Math.PI * 2 + local * 2.4;
+                x = scatter.x + (target.x - scatter.x) * eased + Math.cos(angle) * arc;
+                y = scatter.y + (target.y - scatter.y) * eased + Math.sin(angle) * arc;
+                size =
+                    wordDot * p.size * 0.9 * (1 - eased) +
+                    headingDot * p.size * targetDotScale * eased;
+                alpha = 0.8 + eased * 0.2;
+                mix = 0.62 + 0.34 * eased + p.mix * 0.08;
+            }
         } else {
-            const target = heading ? heading[i % heading.length] : {
-                x: width * 0.5 + (p.mix - 0.5) * width * 0.34,
-                y: height * 0.3 + (p.scatterDist - 0.95) * height * 0.12,
-            };
+            const hasTarget = !heading || i < heading.length;
+            if (!hasTarget) continue;
+            const target = heading
+                ? heading[i]
+                : {
+                      x: width * 0.5 + (p.mix - 0.5) * width * 0.34,
+                      y: height * 0.3 + (p.scatterDist - 0.95) * height * 0.12,
+                  };
             const dissolveStart = T_FORM + p.dissolve * (1 - T_FORM) * 0.5;
             const local = clamp((progress - dissolveStart) / (1 - dissolveStart), 0, 1);
             const eased = smooth01(local);
             const angle = p.scatterAngle;
             x = target.x + Math.cos(angle) * eased * (8 + p.swirl * 22);
             y = target.y + Math.sin(angle) * eased * (8 + p.swirl * 22) - eased * 14;
-            size = headingDot * p.size * (1 - eased * 0.65);
+            size = headingDot * p.size * (1 - eased * 0.65) * targetDotScale;
             alpha = 1 - eased;
             mix = 0.96;
             if (alpha <= 0.002) continue;
         }
 
-        const tone = clamp(mix, 0, 1);
+        px[i] = x;
+        py[i] = y;
+        pa[i] = alpha;
+        ps[i] = size;
+        pm[i] = mix;
+        pt[i] = trail;
+    }
+
+    if (nexusPhase && state.links && state.links.length) {
+        const rampIn =
+            progress <= T_SHATTER
+                ? smooth01(clamp((progress - T_DIVE) / (T_SHATTER - T_DIVE), 0, 1))
+                : 1;
+        const rampOut = 1 - 0.82 * smooth01(frameForm);
+        const netAlpha = rampIn * rampOut;
+        if (netAlpha > 0.01) {
+            ctx.globalAlpha = netAlpha * 0.4;
+            ctx.strokeStyle = 'rgb(150, 245, 198)';
+            ctx.lineWidth = Math.max(0.7, Math.min(1.4, minDim / 900));
+            const maxDistSq = Math.pow(minDim * 0.52, 2);
+            ctx.beginPath();
+            for (let l = 0; l < state.links.length; l++) {
+                const pair = state.links[l];
+                const a = pair[0];
+                const b = pair[1];
+                if (pa[a] < 0.06 || pa[b] < 0.06) continue;
+                const dx = px[a] - px[b];
+                const dy = py[a] - py[b];
+                if (dx * dx + dy * dy > maxDistSq) continue;
+                ctx.moveTo(px[a], py[a]);
+                ctx.lineTo(px[b], py[b]);
+            }
+            ctx.stroke();
+        }
+    }
+
+    for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        const a = clamp(pa[i], 0, 1);
+        if (a <= 0.002) continue;
+        const x = px[i];
+        const y = py[i];
+        const size = ps[i];
+        const trail = pt[i];
+        const tone = clamp(pm[i], 0, 1);
         const r = Math.round(42 + (205 - 42) * tone);
         const g = Math.round(188 + (255 - 188) * tone);
         const b = Math.round(137 + (184 - 137) * tone);
-        const a = clamp(alpha, 0, 1);
 
-        if (trail > 0) {
-            ctx.globalAlpha = a * 0.26;
+        if (shardPhase) {
+            const radius = size * 1.15;
+            const halfW = radius * p.shard;
+            const halfH = radius / p.shard;
+            ctx.globalAlpha = a * 0.16;
             ctx.fillStyle = `rgb(${r},${g},${b})`;
-            ctx.fillRect(x - size * 0.35, y - trail, size * 0.7, trail);
+            const halo = size * 2.7;
+            ctx.fillRect(x - halo / 2, y - halo / 2, halo, halo);
+            ctx.globalAlpha = a * 0.72;
+            ctx.beginPath();
+            ctx.moveTo(x, y - halfH);
+            ctx.lineTo(x + halfW, y);
+            ctx.lineTo(x, y + halfH);
+            ctx.lineTo(x - halfW, y);
+            ctx.closePath();
+            ctx.fill();
+            ctx.globalAlpha = a;
+            ctx.fillStyle = tone > 0.55 ? 'rgb(225,255,210)' : 'rgb(180,245,195)';
+            const core = size * 0.72;
+            ctx.fillRect(x - core / 2, y - core / 2, core, core);
+        } else {
+            if (trail > 0) {
+                ctx.globalAlpha = a * 0.26;
+                ctx.fillStyle = `rgb(${r},${g},${b})`;
+                ctx.fillRect(x - size * 0.35, y - trail, size * 0.7, trail);
+            }
+            ctx.globalAlpha = a * 0.16;
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            const halo = size * 2.7;
+            ctx.fillRect(x - halo / 2, y - halo / 2, halo, halo);
+            ctx.globalAlpha = a * 0.62;
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            const body = size * 1.55;
+            ctx.fillRect(x - body / 2, y - body / 2, body, body);
+            ctx.globalAlpha = a;
+            ctx.fillStyle = tone > 0.55 ? 'rgb(225,255,210)' : 'rgb(180,245,195)';
+            ctx.fillRect(x - size / 2, y - size / 2, size, size);
         }
-        ctx.globalAlpha = a * 0.16;
-        ctx.fillStyle = `rgb(${r},${g},${b})`;
-        const halo = size * 2.7;
-        ctx.fillRect(x - halo / 2, y - halo / 2, halo, halo);
-        ctx.globalAlpha = a * 0.62;
-        ctx.fillStyle = `rgb(${r},${g},${b})`;
-        const body = size * 1.55;
-        ctx.fillRect(x - body / 2, y - body / 2, body, body);
-        ctx.globalAlpha = a;
-        ctx.fillStyle = tone > 0.55 ? 'rgb(225,255,210)' : 'rgb(180,245,195)';
-        ctx.fillRect(x - size / 2, y - size / 2, size, size);
+    }
+
+    if (state.targetRect && progress >= T_FORM - 0.12) {
+        const startAt = T_FORM - 0.12;
+        const hp = clamp((progress - startAt) / (1 - startAt), 0, 1);
+        const hull = hp < 0.2 ? hp / 0.2 : 1 - smooth01((hp - 0.2) / 0.8);
+        if (hull > 0.01) {
+            const r = state.targetRect;
+            const pad = Math.max(4, Math.min(10, r.height * 0.32));
+            const x = r.left - pad;
+            const y = r.top - pad;
+            const w = r.width + pad * 2;
+            const h = r.height + pad * 2;
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = hull * 0.22;
+            ctx.fillStyle = 'rgb(42, 188, 137)';
+            ctx.fillRect(x, y, w, h);
+            ctx.globalAlpha = hull;
+            ctx.strokeStyle = 'rgb(205, 255, 184)';
+            ctx.lineWidth = 1.4;
+            ctx.strokeRect(x, y, w, h);
+            ctx.fillStyle = 'rgb(205, 255, 184)';
+            const corner = Math.min(12, w * 0.22, h * 0.6);
+            const bar = 2;
+            ctx.fillRect(x - 1, y - 1, corner, bar);
+            ctx.fillRect(x - 1, y - 1, bar, corner);
+            ctx.fillRect(x + w - corner + 1, y - 1, corner, bar);
+            ctx.fillRect(x + w - bar, y - 1, bar, corner);
+            ctx.fillRect(x - 1, y + h - bar + 1, corner, bar);
+            ctx.fillRect(x - 1, y + h - corner + 1, bar, corner);
+            ctx.fillRect(x + w - corner + 1, y + h - bar + 1, corner, bar);
+            ctx.fillRect(x + w - bar, y + h - corner + 1, bar, corner);
+        }
     }
 
     ctx.globalCompositeOperation = 'source-over';
@@ -1647,9 +1980,20 @@ function mountMatrix(THREE, canvas) {
         flyStart = performance.now();
         flying = true;
         if (fx) {
-            const word = pickSectionWord(diveState.targetIndex);
+            const dir = direction || 0;
+            let word = '';
+            let target = null;
+            if (dir < 0 && diveState.sections) {
+                const section = diveState.sections[diveState.targetIndex];
+                target = findNearestVisibleWord(section, fx.cssW, fx.cssH);
+                if (target) word = target.text;
+            }
+            if (!word) {
+                word = pickSectionWord(diveState.targetIndex);
+                target = null;
+            }
             lastFxWord = word;
-            startWordDiveFx(fx, word);
+            startWordDiveFx(fx, word, { target });
             showFxOverlay(fx);
         }
     };
@@ -1657,6 +2001,18 @@ function mountMatrix(THREE, canvas) {
     diveState.onEnter = (index, section) => {
         if (prefersReducedMotion || !fx) return;
         if (!flying || diveState.targetIndex !== index) return;
+        if (fx.state && fx.state.reverseTarget) {
+            const built = buildWordTargetFxPoints(fx.state.reverseTarget, fx.cssW, fx.cssH, FX_PARTICLES);
+            if (built) {
+                fx.state.headingPoints = built.points;
+                fx.state.targetRect = built.rect;
+            } else {
+                fx.state.reverseTarget = null;
+                fx.state.targetRect = null;
+                attachHeadingFx(fx, section);
+            }
+            return;
+        }
         attachHeadingFx(fx, section);
     };
 
