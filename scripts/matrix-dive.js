@@ -631,9 +631,9 @@ const BASE_DENSITY = 0.42;
 // distances from the camera; xRange and yHalf scale with distance so every
 // band fills the frustum.
 const BANDS = [
-    { count: 64, chain: 14, zMin: 5, zRange: 16, xRange: 24, yHalf: 22, size: 0.4, speed: 3.4, alpha: 0.95 },
-    { count: 92, chain: 12, zMin: 21, zRange: 22, xRange: 46, yHalf: 42, size: 0.75, speed: 2.4, alpha: 0.62 },
-    { count: 120, chain: 10, zMin: 43, zRange: 41, xRange: 76, yHalf: 72, size: 1.2, speed: 1.5, alpha: 0.38 },
+    { count: 32, chain: 14, zMin: 5, zRange: 16, xRange: 12, yHalf: 11, size: 0.4, speed: 3.4, alpha: 0.95 },
+    { count: 46, chain: 12, zMin: 21, zRange: 22, xRange: 23, yHalf: 21, size: 0.75, speed: 2.4, alpha: 0.62 },
+    { count: 60, chain: 10, zMin: 43, zRange: 41, xRange: 38, yHalf: 36, size: 1.2, speed: 1.5, alpha: 0.38 },
 ];
 
 const ATLAS_SIZE = 512;
@@ -746,14 +746,12 @@ varying float vDepth;
 varying float vGlitch;
 
 void main() {
-    // Slight horizontal blur: 5-tap gaussian smear along x (offsets are
+    // Slight horizontal blur: 3-tap gaussian smear along x (offsets are
     // fractions of one atlas cell, which spans 1/16 of the texture).
     float blurStep = 0.16 / 16.0;
     float mask = texture2D(uAtlas, vAtlasUv).a * 0.34;
     mask += texture2D(uAtlas, vAtlasUv + vec2(blurStep, 0.0)).a * 0.22;
     mask += texture2D(uAtlas, vAtlasUv - vec2(blurStep, 0.0)).a * 0.22;
-    mask += texture2D(uAtlas, vAtlasUv + vec2(blurStep * 2.0, 0.0)).a * 0.11;
-    mask += texture2D(uAtlas, vAtlasUv - vec2(blurStep * 2.0, 0.0)).a * 0.11;
 
     // RGB split for glitching glyphs: shifted per-channel masks.
     // Additive blending makes the fringe pixels add only their own channel.
@@ -914,7 +912,7 @@ const SECTION_WORDS = [
 ];
 
 const DIVE_FLIGHT_MS = 600;
-const FX_PARTICLES = 440;
+const FX_PARTICLES = 220;
 const FX_WORD_FONT = '"Fira Code", "cascadia", monospace';
 
 function easeOutCubic(x) {
