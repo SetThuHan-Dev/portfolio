@@ -703,11 +703,12 @@ void main() {
     // Random glitch bursts (same treatment as highlighted words): a few
     // glyphs per time step split their colour channels in the fragment
     // shader (no sideways displacement - glyphs stay in their columns).
+    // Kept subtle: ~1% of glyphs per step, small signed offsets.
     float glitchStep = floor(uTime * 6.0);
     float gh = hash11(aSeed * 271.0 + glitchStep * 0.913 + glyphIndex * 3.7);
-    float glitchOn = step(0.965, gh);
+    float glitchOn = step(0.99, gh);
     float gDir = hash11(gh * 91.7) > 0.5 ? 1.0 : -1.0;
-    vGlitch = glitchOn * gDir * (0.18 + hash11(gh * 57.3) * 0.30);
+    vGlitch = glitchOn * gDir * (0.05 + hash11(gh * 57.3) * 0.12);
 
     // Per-glyph flicker; every glyph in a column picks its own atlas cell.
     float flick = floor(uTime * (1.2 + aSeed * 1.8) + aSeed * 37.0 + glyphIndex * 5.0);
@@ -759,7 +760,7 @@ void main() {
     float mR = mask;
     float mB = mask;
     if (abs(vGlitch) > 0.001) {
-        vec2 split = vec2(vGlitch * 0.55, 0.0) / 16.0;
+        vec2 split = vec2(vGlitch * 0.35, 0.0) / 16.0;
         mR = texture2D(uAtlas, vAtlasUv + split).a;
         mB = texture2D(uAtlas, vAtlasUv - split).a;
     }
