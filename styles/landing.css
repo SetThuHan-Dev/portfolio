@@ -4,25 +4,25 @@
 }
 
 /* ==========================================================================
-   Matrix Dive — Cactus dark palette + game-dev terminal/HUD chrome
+   Matrix Dive — Soft inky monochrome palette + game-dev terminal/HUD chrome
    ========================================================================== */
 
 :root {
-    /* astro-theme-cactus dark tokens (sRGB hex) */
-    --bg: #1d1f20;
-    --bg-deep: #16181a;
-    --text: #c9c9c9;
-    --text-muted: #99a1af;
-    --text-bright: #ededed;
-    --accent: #2abc89;
-    --accent-bright: #cdffb8;
-    --link: #d482ab;
+    /* soft inky monochrome tokens (sRGB hex) */
+    --bg: #171716;
+    --bg-deep: #101011;
+    --text: #d0cfc9;
+    --text-muted: #a6a49e;
+    --text-bright: #edece8;
+    --accent: #c9c7c2;
+    --accent-bright: #edece8;
+    --link: #c9c7c2;
 
-    --panel: rgba(29, 31, 32, 0.87);
-    --panel-strong: rgba(29, 31, 32, 0.9);
-    --accent-line: rgba(42, 188, 137, 0.22);
-    --accent-line-strong: rgba(42, 188, 137, 0.5);
-    --accent-glow: rgba(42, 188, 137, 0.25);
+    --panel: rgba(23, 23, 22, 0.87);
+    --panel-strong: rgba(23, 23, 22, 0.9);
+    --accent-line: rgba(201, 199, 194, 0.22);
+    --accent-line-strong: rgba(201, 199, 194, 0.5);
+    --accent-glow: rgba(201, 199, 194, 0.25);
 
     --font-heading: 'VT323', monospace;
     --font-mono: 'Fira Code', 'cascadia', monospace;
@@ -51,8 +51,8 @@ body {
     overflow-x: hidden;
     background-color: var(--bg);
     background-image:
-        radial-gradient(ellipse at 50% 0%, rgba(42, 188, 137, 0.10), transparent 60%),
-        repeating-linear-gradient(90deg, rgba(42, 188, 137, 0.05) 0 1px, transparent 1px 64px);
+        radial-gradient(ellipse at 50% 0%, rgba(201, 199, 194, 0.10), transparent 60%),
+        repeating-linear-gradient(90deg, rgba(201, 199, 194, 0.05) 0 1px, transparent 1px 64px);
     background-attachment: fixed;
     color: var(--text);
     font-family: var(--font-sans);
@@ -111,6 +111,7 @@ p {
     display: block;
     z-index: 0;
     pointer-events: none;
+    opacity: 0.6;
 }
 
 .crt-overlay {
@@ -180,7 +181,7 @@ html.deck-ready .depth-hud {
     width: 100%;
     height: 0%;
     background: var(--accent);
-    box-shadow: 0 0 8px rgba(42, 188, 137, 0.6);
+    box-shadow: 0 0 8px rgba(201, 199, 194, 0.6);
 }
 
 html.no-webgl #matrix-canvas,
@@ -191,8 +192,8 @@ html.no-webgl.deck-ready .depth-hud {
 
 html.no-webgl body {
     background-image:
-        radial-gradient(ellipse at 50% 0%, rgba(42, 188, 137, 0.14), transparent 55%),
-        repeating-linear-gradient(90deg, rgba(42, 188, 137, 0.06) 0 1px, transparent 1px 56px),
+        radial-gradient(ellipse at 50% 0%, rgba(201, 199, 194, 0.14), transparent 55%),
+        repeating-linear-gradient(90deg, rgba(201, 199, 194, 0.06) 0 1px, transparent 1px 56px),
         linear-gradient(180deg, #1d1f20, #16181a);
 }
 
@@ -283,7 +284,7 @@ html.no-webgl body {
 .btn-outline:hover {
     border-color: var(--accent);
     color: var(--accent);
-    background: rgba(42, 188, 137, 0.08);
+    background: rgba(201, 199, 194, 0.08);
 }
 
 .btn-outline:active {
@@ -486,10 +487,10 @@ header.hero-section {
     height: 124px;
     padding: 5px;
     margin: 0 auto 22px;
-    background: rgba(22, 24, 26, 0.8);
+    background: rgba(23, 23, 22, 0.8);
     border: 1px solid var(--accent-line-strong);
     border-radius: 3px;
-    box-shadow: 0 0 28px rgba(42, 188, 137, 0.18);
+    box-shadow: 0 0 28px rgba(201, 199, 194, 0.18);
 }
 
 .hero-avatar-wrapper::before,
@@ -530,7 +531,7 @@ header.hero-section {
     line-height: 0.95;
     letter-spacing: 1px;
     color: var(--text-bright);
-    text-shadow: 0 0 18px rgba(42, 188, 137, 0.35);
+    text-shadow: 0 0 18px rgba(201, 199, 194, 0.35);
     margin-bottom: 10px;
 }
 
@@ -660,38 +661,11 @@ word {
 
 .hud-panel {
     position: relative;
-    background: var(--panel);
-    border: 1px solid var(--accent-line);
-    border-radius: 6px;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    box-shadow: inset 0 0 42px rgba(42, 188, 137, 0.03);
 }
 
 .hud-panel::before,
 .hud-panel::after {
-    content: "";
-    position: absolute;
-    width: 16px;
-    height: 16px;
-    pointer-events: none;
-    border-color: var(--accent);
-    border-style: solid;
-    opacity: 0.75;
-}
-
-.hud-panel::before {
-    top: -1px;
-    left: -1px;
-    border-width: 2px 0 0 2px;
-    border-top-left-radius: 6px;
-}
-
-.hud-panel::after {
-    right: -1px;
-    bottom: -1px;
-    border-width: 0 2px 2px 0;
-    border-bottom-right-radius: 6px;
+    content: none;
 }
 
 .section-header {
@@ -773,10 +747,7 @@ html.deck-ready [data-reveal].is-visible {
     gap: 14px;
     padding: 14px 18px;
     margin-bottom: 24px;
-    background: rgba(22, 24, 26, 0.55);
-    border: 1px solid var(--accent-line);
     border-left: 3px solid var(--accent);
-    border-radius: 2px;
 }
 
 .commercial-scope-banner .scope-icon {
@@ -931,10 +902,10 @@ html.deck-ready [data-reveal].is-visible {
     z-index: 2;
     pointer-events: none;
     background:
-        radial-gradient(circle at 10px 10px, rgba(205, 255, 184, 0.95) 0 2.5px, transparent 3.5px),
-        radial-gradient(circle at 20px 10px, rgba(42, 188, 137, 0.6) 0 2.5px, transparent 3.5px),
-        radial-gradient(circle at 30px 10px, rgba(42, 188, 137, 0.32) 0 2.5px, transparent 3.5px),
-        rgba(22, 24, 26, 0.9);
+        radial-gradient(circle at 10px 10px, rgba(237, 236, 232, 0.95) 0 2.5px, transparent 3.5px),
+        radial-gradient(circle at 20px 10px, rgba(201, 199, 194, 0.6) 0 2.5px, transparent 3.5px),
+        radial-gradient(circle at 30px 10px, rgba(201, 199, 194, 0.32) 0 2.5px, transparent 3.5px),
+        rgba(23, 23, 22, 0.9);
 }
 
 .project-thumb-wrapper::after {
@@ -948,15 +919,15 @@ html.deck-ready [data-reveal].is-visible {
     background: linear-gradient(
         180deg,
         transparent 0%,
-        rgba(205, 255, 184, 0.16) 48%,
-        rgba(42, 188, 137, 0.28) 50%,
+        rgba(237, 236, 232, 0.16) 48%,
+        rgba(201, 199, 194, 0.28) 50%,
         transparent 52%
     );
 }
 
 .project-card:hover .project-thumb-wrapper {
     border-color: var(--accent);
-    box-shadow: 0 0 0 1px rgba(42, 188, 137, 0.25), 0 0 24px rgba(42, 188, 137, 0.18);
+    box-shadow: 0 0 0 1px rgba(201, 199, 194, 0.25), 0 0 24px rgba(201, 199, 194, 0.18);
 }
 
 .project-card:hover .project-thumb-wrapper::after {
@@ -993,7 +964,7 @@ html.deck-ready [data-reveal].is-visible {
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--accent);
-    background: rgba(22, 24, 26, 0.86);
+    background: rgba(23, 23, 22, 0.86);
     border: 1px solid var(--accent-line);
     border-radius: 2px;
     padding: 3px 6px;
@@ -1046,12 +1017,12 @@ html.deck-ready [data-reveal].is-visible {
 
 .project-tech-tags span::before {
     content: "[";
-    color: rgba(42, 188, 137, 0.65);
+    color: rgba(201, 199, 194, 0.65);
 }
 
 .project-tech-tags span::after {
     content: "]";
-    color: rgba(42, 188, 137, 0.65);
+    color: rgba(201, 199, 194, 0.65);
 }
 
 .project-links {
@@ -1077,15 +1048,10 @@ html.deck-ready [data-reveal].is-visible {
     display: flex;
     flex-direction: column;
     min-width: 0;
-    background: rgba(22, 24, 26, 0.65);
-    border: 1px solid var(--accent-line);
-    border-radius: 6px;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
     overflow: hidden;
-    transition: border-color 0.2s ease;
-}
-
-.shader-card:hover {
-    border-color: var(--accent-line-strong);
 }
 
 .shader-header-row {
@@ -1095,7 +1061,7 @@ html.deck-ready [data-reveal].is-visible {
     gap: 8px;
     margin: 0;
     padding: 8px 12px;
-    background: rgba(22, 24, 26, 0.92);
+    background: rgba(23, 23, 22, 0.92);
     border-bottom: 1px solid var(--accent-line);
 }
 
@@ -1106,8 +1072,8 @@ html.deck-ready [data-reveal].is-visible {
     height: 8px;
     background:
         radial-gradient(circle at 4px 4px, var(--accent) 0 3px, transparent 3.5px),
-        radial-gradient(circle at 13px 4px, rgba(42, 188, 137, 0.55) 0 3px, transparent 3.5px),
-        radial-gradient(circle at 22px 4px, rgba(42, 188, 137, 0.3) 0 3px, transparent 3.5px);
+        radial-gradient(circle at 13px 4px, rgba(201, 199, 194, 0.55) 0 3px, transparent 3.5px),
+        radial-gradient(circle at 22px 4px, rgba(201, 199, 194, 0.3) 0 3px, transparent 3.5px);
 }
 
 .shader-title {
@@ -1174,7 +1140,7 @@ html.deck-ready [data-reveal].is-visible {
     font-family: var(--font-mono);
     font-size: 12px;
     color: var(--accent-bright);
-    background: rgba(42, 188, 137, 0.08);
+    background: rgba(201, 199, 194, 0.08);
     padding: 1px 4px;
     border-radius: 2px;
 }
@@ -1201,7 +1167,7 @@ html.deck-ready [data-reveal].is-visible {
     font-family: var(--font-mono);
     font-size: 10.5px;
     color: var(--text-muted);
-    background: rgba(42, 188, 137, 0.06);
+    background: rgba(201, 199, 194, 0.06);
     border: 1px solid var(--accent-line);
     border-radius: 2px;
     padding: 2px 7px;
@@ -1248,26 +1214,15 @@ html.deck-ready [data-reveal].is-visible {
 .timeline-card.featured-card .timeline-dot {
     background: var(--accent);
     border-color: var(--accent);
-    box-shadow: 0 0 10px rgba(42, 188, 137, 0.5);
+    box-shadow: 0 0 10px rgba(201, 199, 194, 0.5);
 }
 
 .timeline-content {
-    background: rgba(22, 24, 26, 0.55);
-    border: 1px solid var(--accent-line);
-    border-radius: 4px;
     padding: 20px 22px;
-    transition: border-color 0.2s ease, background-color 0.2s ease;
-}
-
-.timeline-card:hover .timeline-content {
-    border-color: var(--accent-line-strong);
-    background: rgba(22, 24, 26, 0.72);
 }
 
 .timeline-card.featured-card .timeline-content {
     border-left: 3px solid var(--accent);
-    background: rgba(22, 24, 26, 0.72);
-    box-shadow: 0 0 26px rgba(42, 188, 137, 0.08);
 }
 
 .timeline-header {
@@ -1306,7 +1261,7 @@ html.deck-ready [data-reveal].is-visible {
     font-family: var(--font-mono);
     font-size: 11px;
     color: var(--text-muted);
-    background: rgba(42, 188, 137, 0.06);
+    background: rgba(201, 199, 194, 0.06);
     border: 1px solid var(--accent-line);
     border-radius: 2px;
     padding: 3px 8px;
@@ -1554,7 +1509,7 @@ html.deck-ready [data-reveal].is-visible {
     letter-spacing: 0.02em;
     text-transform: uppercase;
     color: var(--text-bright);
-    text-shadow: 0 0 22px rgba(42, 188, 137, 0.35);
+    text-shadow: 0 0 22px rgba(201, 199, 194, 0.35);
     margin-bottom: 12px;
 }
 
@@ -1579,7 +1534,7 @@ html.deck-ready [data-reveal].is-visible {
     font-family: var(--font-mono);
     font-size: 14px;
     color: var(--accent-bright);
-    background: rgba(22, 24, 26, 0.8);
+    background: rgba(23, 23, 22, 0.8);
     border: 1px solid var(--accent-line);
     border-radius: 2px;
     padding: 9px 14px;
@@ -1610,7 +1565,7 @@ html.deck-ready [data-reveal].is-visible {
 .copy-btn:hover {
     border-color: var(--accent);
     color: var(--accent);
-    background: rgba(42, 188, 137, 0.08);
+    background: rgba(201, 199, 194, 0.08);
 }
 
 .copy-btn.copied {
@@ -1861,8 +1816,8 @@ html.deck-ready .deck-section.deck-entering {
     }
 
     .hud-panel {
-        backdrop-filter: blur(6px);
-        -webkit-backdrop-filter: blur(6px);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
     }
 }
 

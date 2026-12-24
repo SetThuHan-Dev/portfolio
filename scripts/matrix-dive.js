@@ -70,8 +70,9 @@ function initReveals() {
 
 const SCRAMBLE_GLYPHS = '!<>-_\\/[]{}—=+*^?#01';
 
-function scramble(span, original, duration) {
+function scramble(span, original, duration, glyphs) {
     const chars = Array.from(original);
+    const pool = glyphs && glyphs.length ? glyphs : SCRAMBLE_GLYPHS;
     const start = performance.now();
 
     function tick(now) {
@@ -87,7 +88,7 @@ function scramble(span, original, duration) {
             if (ch === ' ' || i < resolved) {
                 out += ch;
             } else {
-                out += SCRAMBLE_GLYPHS[Math.floor(Math.random() * SCRAMBLE_GLYPHS.length)];
+                out += pool[Math.floor(Math.random() * pool.length)];
             }
         }
         span.textContent = out;
@@ -639,8 +640,6 @@ const ATLAS_SIZE = 512;
 const ATLAS_COLS = 16;
 const ATLAS_CELL = ATLAS_SIZE / ATLAS_COLS;
 
-const KATAKANA_CHARS =
-    'ｦｧｨｩｪｫｬｭｮｯｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789:>_/';
 const ASCII_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ<>:=+*#%&/_-';
 
 const VERTEX_SHADER = /* glsl */ `
@@ -665,6 +664,7 @@ varying vec2 vAtlasUv;
 varying float vTrail;
 varying float vAlpha;
 varying float vDepth;
+varying float vGlitch;
 
 float pick3(vec3 v, float b) {
     return b < 0.5 ? v.x : (b < 1.5 ? v.y : v.z);
@@ -700,6 +700,15 @@ void main() {
     // Dive density: fade whole columns in as the seed threshold rises.
     float df = clamp((uDensity - aSeed) * 5.0, 0.0, 1.0);
 
+    // Random glitch bursts (same treatment as highlighted words): a few
+    // glyphs per time step split their colour channels in the fragment
+    // shader (no sideways displacement - glyphs stay in their columns).
+    float glitchStep = floor(uTime * 6.0);
+    float gh = hash11(aSeed * 271.0 + glitchStep * 0.913 + glyphIndex * 3.7);
+    float glitchOn = step(0.965, gh);
+    float gDir = hash11(gh * 91.7) > 0.5 ? 1.0 : -1.0;
+    vGlitch = glitchOn * gDir * (0.18 + hash11(gh * 57.3) * 0.30);
+
     // Per-glyph flicker; every glyph in a column picks its own atlas cell.
     float flick = floor(uTime * (1.2 + aSeed * 1.8) + aSeed * 37.0 + glyphIndex * 5.0);
     float h = hash11(aSeed * 113.0 + glyphIndex * 17.13 + flick * 0.731);
@@ -733,18 +742,38 @@ varying vec2 vAtlasUv;
 varying float vTrail;
 varying float vAlpha;
 varying float vDepth;
+varying float vGlitch;
 
 void main() {
-    float mask = texture2D(uAtlas, vAtlasUv).a;
-    if (mask < 0.01) discard;
+    // Slight horizontal blur: 5-tap gaussian smear along x (offsets are
+    // fractions of one atlas cell, which spans 1/16 of the texture).
+    float blurStep = 0.16 / 16.0;
+    float mask = texture2D(uAtlas, vAtlasUv).a * 0.34;
+    mask += texture2D(uAtlas, vAtlasUv + vec2(blurStep, 0.0)).a * 0.22;
+    mask += texture2D(uAtlas, vAtlasUv - vec2(blurStep, 0.0)).a * 0.22;
+    mask += texture2D(uAtlas, vAtlasUv + vec2(blurStep * 2.0, 0.0)).a * 0.11;
+    mask += texture2D(uAtlas, vAtlasUv - vec2(blurStep * 2.0, 0.0)).a * 0.11;
+
+    // RGB split for glitching glyphs: shifted per-channel masks.
+    // Additive blending makes the fringe pixels add only their own channel.
+    float mR = mask;
+    float mB = mask;
+    if (abs(vGlitch) > 0.001) {
+        vec2 split = vec2(vGlitch * 0.55, 0.0) / 16.0;
+        mR = texture2D(uAtlas, vAtlasUv + split).a;
+        mB = texture2D(uAtlas, vAtlasUv - split).a;
+    }
+    float maskMax = max(mask, max(mR, mB));
+    if (maskMax < 0.01) discard;
 
     float fog = exp(-uFogDensity * uFogDensity * vDepth * vDepth);
     vec3 col = mix(uBright, uAccent, smoothstep(0.0, 0.22, vTrail));
+    vec3 rgb = col * vec3(mR, mask, mB) / maskMax;
     float trailFade = pow(1.0 - vTrail, 1.55);
-    float a = mask * trailFade * vAlpha * fog;
+    float a = maskMax * trailFade * vAlpha * fog;
     if (a < 0.004) discard;
 
-    gl_FragColor = vec4(col, a);
+    gl_FragColor = vec4(rgb, a);
 }
 `;
 
@@ -763,39 +792,25 @@ function mulberry32(seed) {
     };
 }
 
-function rasterGlyph(glyph) {
-    const canvas = document.createElement('canvas');
-    canvas.width = 48;
-    canvas.height = 48;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.font = '32px monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(glyph, 24, 24);
-    return ctx.getImageData(0, 0, 48, 48).data;
-}
-
-function supportsKatakana() {
-    try {
-        const a = rasterGlyph('ア');
-        const b = rasterGlyph('イ');
-        if (!a || !b) return false;
-        let ink = false;
-        let differs = false;
-        for (let i = 3; i < a.length; i += 4) {
-            if (a[i] > 0) ink = true;
-            if (a[i] !== b[i]) differs = true;
+// The rain falls as letters taken from the site's own section words instead
+// of katakana glyphs, so the field reads as the portfolio's vocabulary.
+function buildRainChars() {
+    const seen = new Set();
+    const chars = [];
+    const addText = (text) => {
+        for (const ch of String(text || '').toUpperCase()) {
+            if (ch === ' ' || seen.has(ch)) continue;
+            seen.add(ch);
+            chars.push(ch);
         }
-        return ink && differs;
-    } catch (err) {
-        return false;
-    }
+    };
+    SECTION_WORDS.forEach((pool) => pool.forEach(addText));
+    EXPERIENCE_KEY_WORDS.forEach(addText);
+    return chars.length ? chars : Array.from(ASCII_CHARS);
 }
 
 function buildAtlas(THREE) {
-    const chars = Array.from(supportsKatakana() ? KATAKANA_CHARS : ASCII_CHARS);
+    const chars = buildRainChars();
     const canvas = document.createElement('canvas');
     canvas.width = ATLAS_SIZE;
     canvas.height = ATLAS_SIZE;
@@ -822,7 +837,7 @@ function buildAtlas(THREE) {
     texture.wrapT = THREE.ClampToEdgeWrapping;
     texture.needsUpdate = true;
 
-    return { texture, count: chars.length };
+    return { texture, count: chars.length, chars };
 }
 
 function buildRainGeometry(THREE) {
@@ -833,12 +848,14 @@ function buildRainGeometry(THREE) {
     const bands = new Float32Array(total);
 
     let cursor = 0;
+    const heads = [];
     BANDS.forEach((band, bandIndex) => {
         for (let c = 0; c < band.count; c++) {
             const x = (rand() * 2 - 1) * band.xRange;
             const zBase = rand() * band.zRange;
             const yHead = (rand() * 2 - 1) * band.yHalf;
             const columnSeed = rand();
+            heads.push({ x, zBase, y0: yHead, seed: columnSeed, band: bandIndex, lastY: null });
             for (let i = 0; i < band.chain; i++) {
                 columns[cursor * 4] = x;
                 columns[cursor * 4 + 1] = zBase;
@@ -861,8 +878,29 @@ function buildRainGeometry(THREE) {
     geometry.setAttribute('aBand', new THREE.InstancedBufferAttribute(bands, 1));
     geometry.instanceCount = total;
 
-    return geometry;
+    return { geometry, heads };
 }
+
+// Impressive experience vocabulary: feeds the rain glyph atlas and the
+// letters the highlighted words decode from. Company titles are excluded.
+const EXPERIENCE_KEY_WORDS = [
+    'FINITE STATE MACHINES',
+    '60 FPS',
+    'PS5 LOW ENERGY MODE',
+    'ADDRESSABLES POOLING',
+    'PSO PRE-WARMING',
+    'OVERDRAW HOTSPOTS',
+    'GPU BUDGETS',
+    'UNITY PROFILER',
+    'MEMORY LEAKS',
+    'SOCKET.IO',
+    'MULTIPLAYER',
+    'ZERO-ALLOCATION',
+    'SANRIO TINY PARK',
+    'APPLOVIN LIONSDK',
+    'HDRP',
+    'LOCALIZATION',
+];
 
 const SECTION_WORDS = [
     ['SET THU HAN', 'UNITY', 'GAME ENGINEER', 'PLAYSTATION 5', 'WEBGL', 'SHADERS', 'MULTIPLAYER', '60 FPS'],
@@ -1299,31 +1337,26 @@ const FX_TOKEN_RE = /[\p{L}\p{N}]+(?:['’\-/&.+][\p{L}\p{N}]+)*#?/gu;
 const FX_SKIP_SELECTOR =
     'script,style,noscript,template,svg,canvas,button,select,option,.filter-bar,.hero-actions,.hero-scroll-cue,.hero-socials,.project-category-badge,.studio-scope-badge';
 
-// Reverse transitions land on the real word nearest the dive focus in the
-// destination section. Prediction runs before the deck swap, so rects are
-// shifted to the destination scroll offset with in-flight transforms removed.
-function findNearestVisibleWord(section, viewportW, viewportH) {
+// Reverse transitions land on a random real word visible in the destination
+// section. Prediction runs before the deck swap, so rects are shifted to the
+// destination scroll offset with in-flight transforms removed.
+function pickVisibleWord(section, viewportW, viewportH, avoid) {
     if (!section) return null;
     const maxScroll = Math.max(0, docEl.scrollHeight - window.innerHeight);
     const targetScroll = clamp(section.offsetTop, 0, maxScroll);
     const shiftY = targetScroll - window.scrollY;
     const nav = document.querySelector('.site-nav');
     const navHeight = nav ? nav.offsetHeight : 0;
-    const focusX = viewportW * 0.5;
-    const focusY = viewportH * 0.46;
     const seenWords = new Set();
-    let best = null;
-    let bestDist = Infinity;
+    const candidates = [];
 
     const consider = (text, r, cs) => {
+        if (!text || text.trim().length < 2) return;
         if (!r || r.width < 6 || r.height < 6) return;
         const cx = r.left + r.width / 2;
         const cy = r.top + r.height / 2;
         if (cx <= 4 || cx >= viewportW - 4 || cy <= navHeight || cy >= viewportH - 4) return;
-        const dist = Math.hypot(cx - focusX, cy - focusY);
-        if (dist >= bestDist) return;
-        bestDist = dist;
-        best = {
+        candidates.push({
             text,
             rect: { left: r.left, top: r.top, width: r.width, height: r.height },
             fontStyle: cs.fontStyle || 'normal',
@@ -1331,7 +1364,7 @@ function findNearestVisibleWord(section, viewportW, viewportH) {
             fontSize: parseFloat(cs.fontSize) || 14,
             fontFamily: cs.fontFamily || FX_WORD_FONT,
             letterSpacing: cs.letterSpacing || 'normal',
-        };
+        });
     };
 
     const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
@@ -1399,7 +1432,11 @@ function findNearestVisibleWord(section, viewportW, viewportH) {
             );
         }
     }
-    return best;
+    if (!candidates.length) return null;
+    const avoidNorm = String(avoid || '').trim().toUpperCase();
+    const filtered = candidates.filter((c) => c.text.trim().toUpperCase() !== avoidNorm);
+    const usable = filtered.length ? filtered : candidates;
+    return usable[Math.floor(Math.random() * usable.length)];
 }
 
 function buildWordTargetFxPoints(target, viewportW, viewportH, count) {
@@ -1428,7 +1465,7 @@ function buildWordTargetFxPoints(target, viewportW, viewportH, count) {
     ctx.textAlign = 'left';
     ctx.fillText(target.text, rect.left - left, rect.top - top + rect.height / 2);
     const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const desired = Math.round(clamp((rect.width * rect.height) / 28, 28, count));
+    const desired = Math.round(clamp((rect.width * rect.height) / 10, 110, count));
     if (inkCountAtStep(image.data, canvas.width, canvas.height, 1, 48) < Math.min(40, desired * 0.3)) {
         return null;
     }
@@ -1629,7 +1666,7 @@ function drawWordDiveFx(fx, progress) {
     const wordDot = clamp((minDim / 420) * 2.4, 2.1, 4.3);
     const headingDot = Math.max(1.8, wordDot * 0.72);
     const targetDotScale =
-        state.reverseTarget && state.targetRect ? clamp(state.targetRect.height / 64, 0.42, 1) : 1;
+        state.reverseTarget && state.targetRect ? clamp(state.targetRect.height / 52, 0.55, 1) : 1;
     const particles = state.particles;
     const buffers = getFxBuffers(state);
     const px = buffers.px;
@@ -1774,9 +1811,9 @@ function drawWordDiveFx(fx, progress) {
         const size = ps[i];
         const trail = pt[i];
         const tone = clamp(pm[i], 0, 1);
-        const r = Math.round(42 + (205 - 42) * tone);
-        const g = Math.round(188 + (255 - 188) * tone);
-        const b = Math.round(137 + (184 - 137) * tone);
+        const r = Math.round(150 + (230 - 150) * tone);
+        const g = Math.round(149 + (229 - 149) * tone);
+        const b = Math.round(146 + (224 - 146) * tone);
 
         if (shardPhase) {
             const radius = size * 1.15;
@@ -1818,41 +1855,161 @@ function drawWordDiveFx(fx, progress) {
         }
     }
 
-    if (state.targetRect && progress >= T_FORM - 0.12) {
-        const startAt = T_FORM - 0.12;
-        const hp = clamp((progress - startAt) / (1 - startAt), 0, 1);
-        const hull = hp < 0.2 ? hp / 0.2 : 1 - smooth01((hp - 0.2) / 0.8);
-        if (hull > 0.01) {
-            const r = state.targetRect;
-            const pad = Math.max(4, Math.min(10, r.height * 0.32));
-            const x = r.left - pad;
-            const y = r.top - pad;
-            const w = r.width + pad * 2;
-            const h = r.height + pad * 2;
-            ctx.globalCompositeOperation = 'lighter';
-            ctx.globalAlpha = hull * 0.22;
-            ctx.fillStyle = 'rgb(42, 188, 137)';
-            ctx.fillRect(x, y, w, h);
-            ctx.globalAlpha = hull;
-            ctx.strokeStyle = 'rgb(205, 255, 184)';
-            ctx.lineWidth = 1.4;
-            ctx.strokeRect(x, y, w, h);
-            ctx.fillStyle = 'rgb(205, 255, 184)';
-            const corner = Math.min(12, w * 0.22, h * 0.6);
-            const bar = 2;
-            ctx.fillRect(x - 1, y - 1, corner, bar);
-            ctx.fillRect(x - 1, y - 1, bar, corner);
-            ctx.fillRect(x + w - corner + 1, y - 1, corner, bar);
-            ctx.fillRect(x + w - bar, y - 1, bar, corner);
-            ctx.fillRect(x - 1, y + h - bar + 1, corner, bar);
-            ctx.fillRect(x - 1, y + h - corner + 1, bar, corner);
-            ctx.fillRect(x + w - corner + 1, y + h - bar + 1, corner, bar);
-            ctx.fillRect(x + w - bar, y + h - corner + 1, bar, corner);
-        }
-    }
-
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
+}
+
+function beginFloatFx(fx, now) {
+    if (!fx || !fx.state) return;
+    const state = fx.state;
+    if (state.float) return;
+    const buffers = state.buffers;
+    const rand = mulberry32(((now | 0) ^ Math.imul(state.particles.length, 2246822519)) >>> 0);
+    const floats = [];
+    const count = clamp(Math.round(state.particles.length * 0.06), 12, 30);
+    for (let i = 0; i < count; i++) {
+        const src = Math.floor((i / count) * state.particles.length) % state.particles.length;
+        let x = state.center.x + (rand() * 2 - 1) * 40;
+        let y = state.center.y + (rand() * 2 - 1) * 40;
+        if (buffers) {
+            const bx = buffers.px[src];
+            const by = buffers.py[src];
+            if (Number.isFinite(bx) && Number.isFinite(by)) {
+                x = bx;
+                y = by;
+            }
+        }
+        floats.push({
+            x: x + (rand() * 2 - 1) * 14,
+            y: y + (rand() * 2 - 1) * 14,
+            angle: rand() * Math.PI * 2,
+            speed: 14 + rand() * 26,
+            turn: (rand() - 0.5) * 2.2,
+            flutter: 0.5 + rand() * 1.4,
+            flap: rand() * Math.PI * 2,
+            flapSpeed: 6 + rand() * 7,
+            size: 2 + rand() * 2.6,
+            delay: rand() * 0.25,
+            life: 1.7 + rand() * 1.5,
+            tone: rand(),
+            alpha: 0,
+            wing: 0,
+            lifeT: 0,
+        });
+    }
+    state.float = { start: now, last: now, particles: floats };
+}
+
+function drawFloatFx(fx, now) {
+    if (!fx || !fx.active || !fx.state) return;
+    const state = fx.state;
+    const float = state.float;
+    if (!float) {
+        clearFxOverlay(fx);
+        return;
+    }
+    const dt = Math.min(0.05, Math.max(0, (now - float.last) / 1000));
+    float.last = now;
+    const elapsed = (now - float.start) / 1000;
+    const ctx = fx.ctx;
+    const width = fx.cssW;
+    const height = fx.cssH;
+    ctx.setTransform(fx.dpr, 0, 0, fx.dpr, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, width, height);
+
+    let alive = false;
+    for (let i = 0; i < float.particles.length; i++) {
+        const b = float.particles[i];
+        const age = elapsed - b.delay;
+        if (age < 0) {
+            alive = true;
+            b.alpha = 0;
+            continue;
+        }
+        const lifeT = age / b.life;
+        if (lifeT >= 1) {
+            b.alpha = 0;
+            continue;
+        }
+        alive = true;
+        b.lifeT = lifeT;
+        b.alpha = smooth01(clamp(age / 0.3, 0, 1)) * (1 - smooth01(lifeT)) * (0.55 + b.tone * 0.45);
+        b.wing = Math.abs(Math.sin(age * b.flapSpeed + b.flap));
+        b.angle += b.turn * dt;
+        b.x += Math.cos(b.angle) * b.speed * dt + Math.sin(age * 2.4 + b.flap) * b.flutter * dt * 22;
+        b.y += Math.sin(b.angle) * b.speed * dt + Math.cos(age * 1.9 + b.flap) * b.flutter * dt * 16 - dt * 7;
+    }
+    if (!alive) {
+        clearFxOverlay(fx);
+        return;
+    }
+
+    ctx.globalCompositeOperation = 'lighter';
+
+    // Faint nexus tethers keep the drifting pieces reading as one swarm.
+    ctx.globalAlpha = 0.1;
+    ctx.strokeStyle = 'rgb(150, 245, 198)';
+    ctx.lineWidth = 0.8;
+    const maxDist = Math.min(width, height) * 0.16;
+    const maxDistSq = maxDist * maxDist;
+    ctx.beginPath();
+    for (let i = 0; i < float.particles.length; i++) {
+        const a = float.particles[i];
+        if (a.alpha <= 0.04) continue;
+        for (let j = i + 1; j < float.particles.length; j++) {
+            const b = float.particles[j];
+            if (b.alpha <= 0.04) continue;
+            const dx = a.x - b.x;
+            const dy = a.y - b.y;
+            if (dx * dx + dy * dy > maxDistSq) continue;
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+        }
+    }
+    ctx.stroke();
+
+    for (let i = 0; i < float.particles.length; i++) {
+        const b = float.particles[i];
+        const a = b.alpha;
+        if (a <= 0.004) continue;
+        const tone = b.tone;
+        const r = Math.round(150 + (230 - 150) * tone);
+        const g = Math.round(149 + (229 - 149) * tone);
+        const bl = Math.round(146 + (224 - 146) * tone);
+        const size = b.size * (1 - b.lifeT * 0.35);
+        const wing = 0.2 + b.wing * 0.8;
+        const halfH = size * 1.05;
+        const halfW = size * (0.55 + wing * 1.6);
+        ctx.globalAlpha = a * 0.14;
+        ctx.fillStyle = `rgb(${r},${g},${bl})`;
+        const halo = size * 5.5;
+        ctx.fillRect(b.x - halo / 2, b.y - halo / 2, halo, halo);
+        ctx.globalAlpha = a * 0.7;
+        ctx.fillStyle = `rgb(${r},${g},${bl})`;
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y);
+        ctx.lineTo(b.x - halfW, b.y - halfH);
+        ctx.lineTo(b.x - halfW * 0.5, b.y);
+        ctx.lineTo(b.x - halfW, b.y + halfH);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y);
+        ctx.lineTo(b.x + halfW, b.y - halfH);
+        ctx.lineTo(b.x + halfW * 0.5, b.y);
+        ctx.lineTo(b.x + halfW, b.y + halfH);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = a;
+        ctx.fillStyle = tone > 0.55 ? 'rgb(225,255,210)' : 'rgb(180,245,195)';
+        const core = size * 0.9;
+        ctx.fillRect(b.x - core / 2, b.y - core / 2, core, core);
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
 }
 
 function fallbackNoWebgl() {
@@ -1901,8 +2058,8 @@ function mountMatrix(THREE, canvas) {
         uFogDensity: { value: FOG_DENSITY },
         uGlyphCount: { value: atlas.count },
         uAtlas: { value: atlas.texture },
-        uAccent: { value: new THREE.Vector3(42 / 255, 188 / 255, 137 / 255) },
-        uBright: { value: new THREE.Vector3(205 / 255, 1.0, 184 / 255) },
+        uAccent: { value: new THREE.Vector3(150 / 255, 149 / 255, 146 / 255) },
+        uBright: { value: new THREE.Vector3(230 / 255, 229 / 255, 224 / 255) },
         uBandZMin: { value: bandVec('zMin') },
         uBandZRange: { value: bandVec('zRange') },
         uBandYHalf: { value: bandVec('yHalf') },
@@ -1923,13 +2080,316 @@ function mountMatrix(THREE, canvas) {
         side: THREE.DoubleSide,
     });
 
-    const geometry = buildRainGeometry(THREE);
+    const rainBuilt = buildRainGeometry(THREE);
+    const geometry = rainBuilt.geometry;
+    const rainHeads = rainBuilt.heads;
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
     scene.add(mesh);
 
     const fx = prefersReducedMotion ? null : createFxOverlay();
     if (fx) resizeFxOverlay(fx);
+
+    // Word highlights: when a falling rain column head crosses an
+    // impressive short word in the active section (bold terms, neutral
+    // .exp-src spans, titles, chips - never company/studio titles, links, section
+    // headings, or the God of War title), a CSS system-glitch effect
+    // distorts it briefly (RGB split, slice tears). For multi-word
+    // phrases only a single word is glitched at a time (e.g. just
+    // "Addressables" or just "pooling" in "Addressables pooling"):
+    // that word is wrapped in a span for the duration of the effect
+    // and unwrapped afterwards, so the text itself is never changed
+    // and surrounding layout cannot shift.
+    // Only short words (<=64 chars) are candidates; long sentences/paragraphs
+    // are never highlighted. A timed fallback picks random visible words if
+    // no column has crossed one recently, so key terms still get seen.
+    const highlightCandidates = [];
+    let highlightTimer = 0;
+    let lastHighlightAt = performance.now();
+    let lastPassCheck = 0;
+    let passCheckW = 0;
+    let passCheckH = 0;
+    const HIGHLIGHT_SELECTOR =
+        '.hero-subtitle, b, strong, .exp-src, .project-title, .shader-title, .tech-chip, .skill-chip, .edu-degree, .cert-title, .contact-email';
+    const HIGHLIGHT_EXCLUDE =
+        '.company-name, .studio-group-title, .edu-institution, .section-title, .contact-title, #title, .site-footer, footer, nav, button';
+    if (!prefersReducedMotion && diveState.sections) {
+        if (!document.getElementById('exp-highlight-style')) {
+            const style = document.createElement('style');
+            style.id = 'exp-highlight-style';
+            style.textContent =
+                '@keyframes expGlitch{' +
+                '0%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '8%{clip-path:inset(0 0 10% 0);text-shadow:-2px 0 #ff3b3b,2px 0 #4de3ff;}' +
+                '16%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '24%{clip-path:inset(0 0 15% 0);text-shadow:-2px 0 #4de3ff,2px 0 #ff3b3b;}' +
+                '32%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '40%{clip-path:inset(0 0 20% 0);text-shadow:-2px 0 #ff3b3b,2px 0 #4de3ff;}' +
+                '48%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '56%{clip-path:inset(0 0 6% 0);text-shadow:-2px 0 #4de3ff,2px 0 #ff3b3b;}' +
+                '64%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '72%{clip-path:inset(0 0 12% 0);text-shadow:-2px 0 #ff3b3b,2px 0 #4de3ff;}' +
+                '100%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '}' +
+                '.exp-glow{' +
+                'animation:expGlitch 1450ms ease-out forwards;' +
+                '}';
+            document.head.appendChild(style);
+        }
+        diveState.sections.forEach((section) => {
+            section.querySelectorAll(HIGHLIGHT_SELECTOR).forEach((el) => {
+                if (el.closest('a') || el.closest(HIGHLIGHT_EXCLUDE)) return;
+                // Role lines (e.g. "Junior Engineer – ... • Remote") are not
+                // impressive words.
+                if (el.matches('.job-role')) return;
+                const original = el.textContent.replace(/\s+/g, ' ').trim();
+                if (!original || original.length < 3 || original.length > 64) return;
+                // Lead-in labels like "Co-op Features & PS5 LEM Optimization:"
+                // (bold text that ends with a colon) are not impressive words.
+                if (original.endsWith(':')) return;
+                if (/(mega\s*cat|dk\s*mads|dkmads|myanmar\s*51|god of war)/i.test(original)) return;
+                el.classList.add('exp-highlight');
+                highlightCandidates.push({ el, original, section, cooldownUntil: 0 });
+            });
+        });
+    }
+
+    // Collect the glitch-eligible word tokens inside a candidate:
+    // whitespace-separated tokens with at least 3 alphanumeric
+    // characters including a letter, skipping anything inside links
+    // or aria-hidden decorations (e.g. the "<" / ">" around titles).
+    function eligibleWordTokens(el) {
+        const tokens = [];
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+            acceptNode(node) {
+                if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+                const parentEl = node.parentElement;
+                if (parentEl && (parentEl.closest('a') || parentEl.closest('[aria-hidden="true"]'))) {
+                    return NodeFilter.FILTER_REJECT;
+                }
+                return NodeFilter.FILTER_ACCEPT;
+            },
+        });
+        // Splitting a text node inside a flex/grid container turns each
+        // run into a separate item: edge spaces are trimmed and the
+        // container's min-content changes, shifting sibling layout
+        // (e.g. the badge beside a shader title). Skip those tokens.
+        const flexCache = new Map();
+        const parentIsFlexOrGrid = (parentEl) => {
+            if (!parentEl) return false;
+            if (!flexCache.has(parentEl)) {
+                const display = window.getComputedStyle(parentEl).display;
+                flexCache.set(parentEl, display.includes('flex') || display.includes('grid'));
+            }
+            return flexCache.get(parentEl);
+        };
+        let node;
+        while ((node = walker.nextNode())) {
+            if (parentIsFlexOrGrid(node.parentElement)) continue;
+            const text = node.nodeValue;
+            const re = /\S+/g;
+            let match;
+            while ((match = re.exec(text))) {
+                const alnum = match[0].replace(/[^A-Za-z0-9]/g, '');
+                if (alnum.length >= 3 && /[A-Za-z]/.test(alnum)) {
+                    tokens.push({ node, index: match.index, text: match[0] });
+                }
+            }
+        }
+        return tokens;
+    }
+
+    // Wrap a single word token in a glowing span, splitting its text
+    // node so the surrounding text is preserved character-for-character.
+    function wrapWordToken(token) {
+        const node = token.node;
+        const parent = node.parentNode;
+        if (!parent) return null;
+        const text = node.nodeValue;
+        const before = text.slice(0, token.index);
+        const after = text.slice(token.index + token.text.length);
+        const span = document.createElement('span');
+        span.className = 'exp-highlight exp-glow exp-word';
+        span.textContent = token.text;
+        if (before) parent.insertBefore(document.createTextNode(before), node);
+        parent.insertBefore(span, node);
+        if (after) parent.insertBefore(document.createTextNode(after), node);
+        parent.removeChild(node);
+        return span;
+    }
+
+    function unwrapWordSpan(span) {
+        const parent = span.parentNode;
+        if (!parent) return;
+        parent.replaceChild(document.createTextNode(span.textContent), span);
+        parent.normalize();
+    }
+
+    function clearHighlightGlow(item) {
+        item.el.classList.remove('exp-glow');
+        if (item._wordSpan) {
+            const span = item._wordSpan;
+            item._wordSpan = null;
+            span.classList.remove('exp-glow', 'exp-highlight');
+            unwrapWordSpan(span);
+        }
+    }
+
+    function isGlowing(item) {
+        return (
+            item.el.classList.contains('exp-glow') ||
+            !!(item._wordSpan && item._wordSpan.classList.contains('exp-glow'))
+        );
+    }
+
+    function fireHighlight(item, now) {
+        item.cooldownUntil = now + 10000;
+        lastHighlightAt = now;
+        // The rain brightens in time with the glitch so the word reads as
+        // struck by the column passing through the field around it.
+        boostTarget = Math.max(boostTarget, 0.55);
+        clearHighlightGlow(item);
+        const glowId = (item._glowId || 0) + 1;
+        item._glowId = glowId;
+        const scheduleClear = () => {
+            window.setTimeout(() => {
+                if (item._glowId === glowId) clearHighlightGlow(item);
+            }, 1450);
+        };
+        // Multi-word phrases glitch a single word only: pick one
+        // eligible word at random and glow just that word's span.
+        // Phrases with no eligible word outside flex/grid containers
+        // (e.g. shader titles) fall through to the whole-element glow
+        // below, preserving their internal spacing and layout.
+        if (item.original.includes(' ')) {
+            const tokens = eligibleWordTokens(item.el);
+            if (tokens.length) {
+                const token = tokens[Math.floor(Math.random() * tokens.length)];
+                const span = wrapWordToken(token);
+                if (span) {
+                    item._wordSpan = span;
+                    scheduleClear();
+                    return;
+                }
+            }
+        }
+        item.el.classList.remove('exp-glow');
+        void item.el.offsetWidth;
+        item.el.classList.add('exp-glow');
+        scheduleClear();
+    }
+
+    // Fallback only: if no rain column has crossed a word for a while, pick
+    // random visible words so key terms still get their moment.
+    function runWordHighlights() {
+        if (prefersReducedMotion || flying || !diveState.sections) return;
+        const now = performance.now();
+        if (now - lastHighlightAt < 2600) return;
+        const activeSection = diveState.sections[diveState.targetIndex];
+        if (!activeSection) return;
+        const viewportH = window.innerHeight;
+        const visible = highlightCandidates.filter((item) => {
+            if (item.section !== activeSection || item.cooldownUntil > now) return false;
+            const rect = item.el.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0 && rect.bottom > 70 && rect.top < viewportH - 10;
+        });
+        if (!visible.length) return;
+        const pool = visible.slice();
+        const count = Math.min(visible.length, 2 + Math.floor(Math.random() * 2));
+        const picks = [];
+        while (picks.length < count && pool.length) {
+            picks.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+        }
+        picks.forEach((item, i) => {
+            window.setTimeout(() => fireHighlight(item, performance.now()), i * 190);
+        });
+    }
+
+    const TAN_HALF_FOV = Math.tan(((FOV * Math.PI) / 180) / 2);
+
+    function glslMod(v, m) {
+        return v - m * Math.floor(v / m);
+    }
+
+    // Mirror of the vertex shader's head position for one rain column.
+    function rainHeadScreen(head, time, cameraZ, density) {
+        const band = BANDS[head.band];
+        const df = clamp((density - head.seed) * 5, 0, 1);
+        if (df <= 0.3) return null;
+        const d = glslMod(head.zBase + cameraZ, band.zRange) + band.zMin;
+        const y = glslMod(head.y0 - time * band.speed + band.yHalf, 2 * band.yHalf) - band.yHalf;
+        const ndcX = head.x / (d * TAN_HALF_FOV * camera.aspect);
+        const ndcY = y / (d * TAN_HALF_FOV);
+        return {
+            x: ((ndcX + 1) / 2) * window.innerWidth,
+            y: ((1 - ndcY) / 2) * window.innerHeight,
+        };
+    }
+
+    // Primary trigger: when a falling column head crosses into a candidate
+    // word's rect, that word lights up as the rain passes through it.
+    function checkRainPassHighlights(now) {
+        if (prefersReducedMotion || flying || !diveState.sections || !highlightCandidates.length) return;
+        if (now - lastPassCheck < 90) return;
+        const gap = now - lastPassCheck;
+        lastPassCheck = now;
+        const activeSection = diveState.sections[diveState.targetIndex];
+        if (!activeSection) return;
+        const viewW = window.innerWidth;
+        const viewH = window.innerHeight;
+        const resized = viewW !== passCheckW || viewH !== passCheckH;
+        passCheckW = viewW;
+        passCheckH = viewH;
+
+        const visible = [];
+        for (const item of highlightCandidates) {
+            if (item.section !== activeSection || item.cooldownUntil > now) continue;
+            const rect = item.el.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0 || rect.bottom <= 70 || rect.top >= viewH - 10) continue;
+            visible.push({ item, rect });
+        }
+        if (!visible.length) return;
+
+        const cameraZ = -dive * TRAVEL;
+        const density = densityFor(dive);
+        let fired = false;
+        for (const head of rainHeads) {
+            const pos = rainHeadScreen(head, rainTime, cameraZ, density);
+            if (!pos) {
+                head.lastY = null;
+                continue;
+            }
+            const prevY = head.lastY;
+            head.lastY = pos.y;
+            if (fired || prevY === null || resized || gap > 250) continue;
+            if (pos.y <= prevY) continue;
+            for (const entry of visible) {
+                const r = entry.rect;
+                if (pos.x < r.left - 4 || pos.x > r.right + 4) continue;
+                if (prevY >= r.bottom || pos.y < r.top) continue;
+                const glowing = highlightCandidates.reduce(
+                    (n, item) => n + (isGlowing(item) ? 1 : 0),
+                    0
+                );
+                if (glowing < 2) fireHighlight(entry.item, now);
+                fired = true;
+                break;
+            }
+        }
+    }
+
+    function startHighlightTimer() {
+        if (!highlightTimer && highlightCandidates.length) {
+            highlightTimer = window.setInterval(runWordHighlights, 3600);
+        }
+    }
+
+    function stopHighlightTimer() {
+        if (highlightTimer) {
+            window.clearInterval(highlightTimer);
+            highlightTimer = 0;
+        }
+    }
 
     const densityFor = (value) => BASE_DENSITY + (1 - BASE_DENSITY) * smooth01(clamp(value / 0.42, 0, 1));
 
@@ -1985,7 +2445,7 @@ function mountMatrix(THREE, canvas) {
             let target = null;
             if (dir < 0 && diveState.sections) {
                 const section = diveState.sections[diveState.targetIndex];
-                target = findNearestVisibleWord(section, fx.cssW, fx.cssH);
+                target = pickVisibleWord(section, fx.cssW, fx.cssH, lastFxWord);
                 if (target) word = target.text;
             }
             if (!word) {
@@ -2044,11 +2504,13 @@ function mountMatrix(THREE, canvas) {
                 dive = toDive;
                 targetDive = toDive;
                 flying = false;
-                clearFxOverlay(fx);
+                if (fx) beginFloatFx(fx, now);
             }
         } else {
             dive = targetDive;
+            if (fx && fx.state && fx.state.float) drawFloatFx(fx, now);
         }
+        checkRainPassHighlights(now);
 
         boostTarget *= Math.exp(-dt * 4);
         boost += (boostTarget - boost) * (1 - Math.exp(-dt * 8));
@@ -2069,10 +2531,12 @@ function mountMatrix(THREE, canvas) {
         running = true;
         last = performance.now();
         rafId = requestAnimationFrame(frame);
+        startHighlightTimer();
     }
 
     function stopLoop() {
         running = false;
+        stopHighlightTimer();
         if (rafId) {
             cancelAnimationFrame(rafId);
             rafId = 0;
