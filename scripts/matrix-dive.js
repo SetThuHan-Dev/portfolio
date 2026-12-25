@@ -2133,15 +2133,15 @@ function mountMatrix(THREE, canvas) {
                 '}' +
                 '@keyframes expGlitchWord{' +
                 '0%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
-                '8%{clip-path:inset(0 0 7% 0);text-shadow:-2px 0 #39ff14,2px 0 #4de3ff;}' +
+                '8%{clip-path:inset(0 0 10% 0);text-shadow:-2px 0 #39ff14,2px 0 #4de3ff;}' +
                 '16%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
-                '24%{clip-path:inset(0 0 10% 0);text-shadow:-2px 0 #4de3ff,2px 0 #39ff14;}' +
+                '24%{clip-path:inset(0 0 15% 0);text-shadow:-2px 0 #4de3ff,2px 0 #39ff14;}' +
                 '32%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
-                '40%{clip-path:inset(0 0 16% 0);text-shadow:-2px 0 #39ff14,2px 0 #4de3ff;}' +
+                '40%{clip-path:inset(0 0 20% 0);text-shadow:-2px 0 #39ff14,2px 0 #4de3ff;}' +
                 '48%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
-                '56%{clip-path:inset(0 0 5% 0);text-shadow:-2px 0 #4de3ff,2px 0 #39ff14;}' +
+                '56%{clip-path:inset(0 0 6% 0);text-shadow:-2px 0 #4de3ff,2px 0 #39ff14;}' +
                 '64%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
-                '72%{clip-path:inset(0 0 10% 0);text-shadow:-2px 0 #39ff14,2px 0 #4de3ff;}' +
+                '72%{clip-path:inset(0 0 12% 0);text-shadow:-2px 0 #39ff14,2px 0 #4de3ff;}' +
                 '100%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
                 '}' +
                 '@keyframes expGlitchActive{' +
