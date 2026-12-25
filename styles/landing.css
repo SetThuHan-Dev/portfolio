@@ -992,9 +992,9 @@ html.deck-ready [data-reveal].is-visible {
 
 .project-desc {
     flex-grow: 1;
-    font-size: 13px;
+    font-size: 13.5px;
     line-height: 1.55;
-    color: var(--text-muted);
+    color: var(--text);
     margin-bottom: 12px;
 }
 

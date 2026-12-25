@@ -625,7 +625,7 @@ const FOV = 60;
 const DEPTH_DPR_CAP = 1.75;
 const COARSE_DPR_CAP = 1.5;
 const FOG_DENSITY = 0.018;
-const BASE_DENSITY = 0.42;
+const BASE_DENSITY = 0.85;
 
 // Three depth bands: near / mid / far. zMin and zRange are band-local front
 // distances from the camera; xRange and yHalf scale with distance so every
@@ -700,15 +700,16 @@ void main() {
     // Dive density: fade whole columns in as the seed threshold rises.
     float df = clamp((uDensity - aSeed) * 5.0, 0.0, 1.0);
 
-    // Random glitch bursts (same treatment as highlighted words): a few
+    // Random glitch bursts (same treatment as highlighted words): frequent
     // glyphs per time step split their colour channels in the fragment
     // shader (no sideways displacement - glyphs stay in their columns).
-    // Kept subtle: ~1% of glyphs per step, small signed offsets.
+    // Frequent but reduced: ~15% of glyphs per step, moderate offsets
+    // (strength lowered a bit from the first frequent pass).
     float glitchStep = floor(uTime * 6.0);
     float gh = hash11(aSeed * 271.0 + glitchStep * 0.913 + glyphIndex * 3.7);
-    float glitchOn = step(0.99, gh);
+    float glitchOn = step(0.85, gh);
     float gDir = hash11(gh * 91.7) > 0.5 ? 1.0 : -1.0;
-    vGlitch = glitchOn * gDir * (0.05 + hash11(gh * 57.3) * 0.12);
+    vGlitch = glitchOn * gDir * (0.26 + hash11(gh * 57.3) * 0.30);
 
     // Per-glyph flicker; every glyph in a column picks its own atlas cell.
     float flick = floor(uTime * (1.2 + aSeed * 1.8) + aSeed * 37.0 + glyphIndex * 5.0);
@@ -758,7 +759,7 @@ void main() {
     float mR = mask;
     float mB = mask;
     if (abs(vGlitch) > 0.001) {
-        vec2 split = vec2(vGlitch * 0.35, 0.0) / 16.0;
+        vec2 split = vec2(vGlitch * 0.44, 0.0) / 16.0;
         mR = texture2D(uAtlas, vAtlasUv + split).a;
         mB = texture2D(uAtlas, vAtlasUv - split).a;
     }
@@ -912,7 +913,7 @@ const SECTION_WORDS = [
 ];
 
 const DIVE_FLIGHT_MS = 600;
-const FX_PARTICLES = 220;
+const FX_PARTICLES = 140;
 const FX_WORD_FONT = '"Fira Code", "cascadia", monospace';
 
 function easeOutCubic(x) {
@@ -2057,8 +2058,8 @@ function mountMatrix(THREE, canvas) {
         uFogDensity: { value: FOG_DENSITY },
         uGlyphCount: { value: atlas.count },
         uAtlas: { value: atlas.texture },
-        uAccent: { value: new THREE.Vector3(150 / 255, 149 / 255, 146 / 255) },
-        uBright: { value: new THREE.Vector3(230 / 255, 229 / 255, 224 / 255) },
+        uAccent: { value: new THREE.Vector3(85 / 255, 94 / 255, 102 / 255) },
+        uBright: { value: new THREE.Vector3(150 / 255, 159 / 255, 166 / 255) },
         uBandZMin: { value: bandVec('zMin') },
         uBandZRange: { value: bandVec('zRange') },
         uBandYHalf: { value: bandVec('yHalf') },
@@ -2130,9 +2131,43 @@ function mountMatrix(THREE, canvas) {
                 '72%{clip-path:inset(0 0 12% 0);text-shadow:-2px 0 #ff3b3b,2px 0 #4de3ff;}' +
                 '100%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
                 '}' +
+                '@keyframes expGlitchWord{' +
+                '0%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '8%{clip-path:inset(0 0 7% 0);text-shadow:-2px 0 #39ff14,2px 0 #4de3ff;}' +
+                '16%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '24%{clip-path:inset(0 0 10% 0);text-shadow:-2px 0 #4de3ff,2px 0 #39ff14;}' +
+                '32%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '40%{clip-path:inset(0 0 16% 0);text-shadow:-2px 0 #39ff14,2px 0 #4de3ff;}' +
+                '48%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '56%{clip-path:inset(0 0 5% 0);text-shadow:-2px 0 #4de3ff,2px 0 #39ff14;}' +
+                '64%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '72%{clip-path:inset(0 0 10% 0);text-shadow:-2px 0 #39ff14,2px 0 #4de3ff;}' +
+                '100%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '}' +
+                '@keyframes expGlitchActive{' +
+                '0%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '8%{clip-path:inset(0 0 10% 0);text-shadow:-2px 0 #ff3b3b,2px 0 #4dd2ff;}' +
+                '16%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '24%{clip-path:inset(0 0 15% 0);text-shadow:-2px 0 #4dd2ff,2px 0 #ff3b3b;}' +
+                '32%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '40%{clip-path:inset(0 0 20% 0);text-shadow:-2px 0 #ff3b3b,2px 0 #4dd2ff;}' +
+                '48%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '56%{clip-path:inset(0 0 6% 0);text-shadow:-2px 0 #4dd2ff,2px 0 #ff3b3b;}' +
+                '64%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '72%{clip-path:inset(0 0 12% 0);text-shadow:-2px 0 #ff3b3b,2px 0 #4dd2ff;}' +
+                '100%{clip-path:inset(0 0 0 0);text-shadow:0 0 0 rgba(0,0,0,0);}' +
+                '}' +
                 '.exp-glow{' +
-                'animation:expGlitch 1450ms ease-out forwards;' +
-                '}';
+                'animation:expGlitchWord 1450ms ease-out forwards;' +
+                '}' +
+                ':is(.btn-primary,.btn-outline,.filter-btn,.project-link-btn,.copy-btn,.nav-resume-btn,.social-icon-btn,.nav-link,button):not(.nav-link.active):not(.filter-btn.active):hover,' +
+                ':is(.btn-primary,.btn-outline,.filter-btn,.project-link-btn,.copy-btn,.nav-resume-btn,.social-icon-btn,.nav-link,button):not(.nav-link.active):not(.filter-btn.active):focus-visible{' +
+                'animation:expGlitch 1450ms ease-out infinite;' +
+                '}' +
+                '.nav-link.active,' +
+                '.filter-btn.active{' +
+                'animation:expGlitchActive 1450ms ease-out infinite;' +
+                '}'
             document.head.appendChild(style);
         }
         diveState.sections.forEach((section) => {
